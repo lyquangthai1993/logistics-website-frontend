@@ -172,7 +172,9 @@ function WarehouseOutboundContent() {
   // Customer Mode 1 Form Fields
   const [outboundLicensePlate, setOutboundLicensePlate] = useState('');
   const [outboundDriverName, setOutboundDriverName] = useState('');
-  const [dispatchDate, setDispatchDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const todayInVietnam = () =>
+    new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const [dispatchDate, setDispatchDate] = useState(() => todayInVietnam());
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
@@ -843,7 +845,7 @@ function WarehouseOutboundContent() {
     setDraftTripCode(null);
     setOutboundLicensePlate('');
     setOutboundDriverName('');
-    setDispatchDate(new Date().toISOString().split('T')[0]);
+    setDispatchDate(todayInVietnam());
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
@@ -999,7 +1001,7 @@ function WarehouseOutboundContent() {
     setDraftTripCode(grp.tripCode);
     setOutboundLicensePlate(grp.licensePlate === 'XE XUẤT KHO' ? '' : grp.licensePlate);
     setOutboundDriverName(grp.driverName || '');
-    setDispatchDate(grp.receiveDate || new Date().toISOString().split('T')[0]);
+    setDispatchDate(grp.receiveDate || todayInVietnam());
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
@@ -1082,8 +1084,9 @@ function WarehouseOutboundContent() {
             g.orders?.[0]?.createdAt
           : g.dispatchDate ||
             g.deletedAt ||
-            g.updatedAt ||
             g.dispatchedAt ||
+            g.pickupDate ||
+            g.updatedAt ||
             g.receiveDate ||
             g.createdAt ||
             g.orders?.[0]?.createdAt;
@@ -1241,7 +1244,7 @@ function WarehouseOutboundContent() {
       destinationHub: items[0]?.destinationHub || dest,
       originHub: orig,
       mode: grp.isTransfer ? 'TRANSFER' : 'CUSTOMER',
-      dispatchDate: grp.receiveDate || new Date().toISOString().split('T')[0],
+      dispatchDate: grp.receiveDate || todayInVietnam(),
       notes: grp.notes || '',
       items
     };
