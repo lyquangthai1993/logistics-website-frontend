@@ -1353,7 +1353,7 @@ export function WarehouseTripDetailModal({
         const updatedTripGroup: InboundVehicleGroup = {
           ...tripGroup,
           status: 'COMPLETED',
-          receiveDate: new Date().toISOString().split('T')[0],
+          receiveDate: todayInVietnam(),
           licensePlate: licensePlate.trim().toUpperCase(),
           driverName: driverName.trim() || tripGroup.driverName,
           tripCode: tripGroup.tripCode,
@@ -1484,7 +1484,7 @@ export function WarehouseTripDetailModal({
 
         const updatedTripGroup: InboundVehicleGroup = {
           ...tripGroup,
-          receiveDate: new Date().toISOString().split('T')[0],
+          receiveDate: todayInVietnam(),
           licensePlate: licensePlate.trim().toUpperCase(),
           driverName: driverName.trim() || tripGroup.driverName,
           tripCode: manifest.tripCode,
