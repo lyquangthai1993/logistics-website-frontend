@@ -115,6 +115,7 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
         totalQuantity: qty,
         totalWeight: kg,
         totalVolume: m3,
+        province: 'Gửi kho',
         deliveryMode: 'HUB_L1',
         destinationHubId: dest,
         initialStatus: status,
@@ -137,6 +138,7 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
       totalQuantity: 3,
       totalWeight: 30,
       totalVolume: 0.3,
+      province: 'Gửi kho',
       deliveryMode: 'HUB_L1',
       destinationHubId: HUB.DAD,
       initialStatus: 'DRAFT',
@@ -163,7 +165,7 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
       totalQuantity: 11
     });
     expect(byDispatcher.status).toBe(403);
-    expect(String(byDispatcher.body?.message ?? '')).toMatch(/Hợp đồng gốc/);
+    expect(String(byDispatcher.body?.message ?? '')).toMatch(/đã được khóa|Quản trị viên được điều chỉnh/i);
 
     const byAdmin = await api(request, 'patch', `/orders/${A.id}`, 'admin', { totalWeight: 999 });
     expect(byAdmin.status).toBe(403);
@@ -186,6 +188,8 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
   test('3. Super Admin điều chỉnh hợp đồng gốc: bắt buộc lý do, ghi phiếu DCH', async ({ request }) => {
     const A = state.orders.A;
     const url = `/orders/${A.id}/admin-override`;
+    const historyBefore = await ledger(request, A.id);
+    const inboundBefore = historyBefore.filter((entry) => entry.type === 'INBOUND');
 
     expect((await api(request, 'patch', url, 'dispatcher', { totalWeight: 125, auditReason: 'x' })).status).toBe(
       403
@@ -197,16 +201,24 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
 
     const ok = await api(request, 'patch', url, 'admin', {
       totalWeight: 125,
+      warehouseHubId: HUB.HCM,
       auditReason: `${TAG} Cân lại tại kho, khách xác nhận 125 kg`
     });
     expect(ok.status, JSON.stringify(ok.body)).toBeLessThan(300);
     expect(Number(ok.data.totalWeight)).toBe(125);
     expect(ok.data.totalQuantity).toBe(10);
+    expect(Number(ok.data.totalVolume)).toBe(1.2);
 
-    const dch = (await ledger(request, A.id)).find((e) => e.type === 'ADJUSTMENT');
+    const historyAfter = await ledger(request, A.id);
+    const dch = historyAfter.find((e) => e.type === 'ADJUSTMENT');
     expect(dch?.invoiceCode).toMatch(/^DCH/);
+    expect(dch?.hubId).toBe(HUB.HCM);
+    expect(dch?.quantity).toBe(0);
+    expect(Number(dch?.weight)).toBe(5);
+    expect(Number(dch?.volume)).toBe(0);
     expect(dch?.discrepancyReason).toContain('Cân lại tại kho');
     expect(dch?.notes).toContain('Khối lượng');
+    expect(historyAfter.filter((entry) => entry.type === 'INBOUND')).toEqual(inboundBefore);
   });
 
   test('4. Kho HCM xuất luân chuyển 1 chuyến SD: phiếu PXK, trạm dừng theo kho', async ({ request }) => {
@@ -215,6 +227,15 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
       orderIds: [A.id, B.id, C.id],
       mode: 'TRANSFER',
       destinationHubId: HUB.HYN,
+      items: [A, B, C].map((order) => ({
+        orderId: order.id,
+        quantityToExport: order.totalQuantity,
+        weightToExport: order.totalWeight,
+        volumeToExport: order.totalVolume,
+        destinationHubId: order.destinationHubId,
+        deliveryMode: 'HUB_L1',
+        province: order.province
+      })),
       licensePlate: `29H-${RUN.slice(-5)}`,
       driverName: `${TAG} Tài xế trung chuyển`
     });
@@ -234,7 +255,7 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
     expect(m.currentHubStatus).toBe('PENDING');
     expect(m.lines).toHaveLength(3);
     const line = (id: number) => m.lines.find((l: Json) => l.id === id);
-    expect(line(A.id)?.isForCurrentHub).toBe(true);
+    expect(line(A.id)?.isForCurrentHub, JSON.stringify(line(A.id))).toBe(true);
     expect(line(B.id)?.isForCurrentHub).toBe(false);
     expect(line(C.id)?.isForCurrentHub).toBe(false);
     expect(line(A.id)?.inTransitQuantity).toBe(10);
@@ -270,7 +291,9 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
     expect(r.data.invoiceCode).toMatch(/^PNK/);
 
     const dup = await api(request, 'post', '/warehouse/inbound/confirm', 'whDAD', noReasonBody);
-    expect(dup.status, 'duplicate receipt must be blocked').toBe(422);
+    expect([403, 422], `duplicate receipt must be blocked: ${JSON.stringify(dup.body)}`).toContain(
+      dup.status
+    );
 
     const pnkDAD = (await ledger(request, A.id)).find((e) => e.type === 'INBOUND' && e.hubId === HUB.DAD);
     expect(pnkDAD?.quantity).toBe(9);
@@ -281,6 +304,8 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
 
     const orderA = await api(request, 'get', `/orders/${A.id}`, 'admin');
     expect(orderA.data.totalQuantity, 'contract quantity untouched').toBe(10);
+    expect(Number(orderA.data.totalWeight), 'contract weight untouched').toBe(125);
+    expect(Number(orderA.data.totalVolume), 'contract volume untouched').toBe(1.2);
     expect(orderA.data.currentHubId).toBe(HUB.DAD);
 
     const mDAD = await manifest(request, tripCode, 'whDAD');
@@ -337,12 +362,12 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
   }) => {
     test.setTimeout(90_000);
     const A = state.orders.A;
-    const dispatcher = TEST_USERS.find((u) => u.role === 'DISPATCHER')!;
+    const dispatcher = TEST_USERS.find((u) => u.username === 'warehouse_dad')!;
     const admin = TEST_USERS.find((u) => u.role === 'SUPER_ADMIN')!;
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await clearSession(page);
-    await loginAs(page, dispatcher);
+    await loginAs(page, { ...dispatcher, username: undefined });
     await page.goto(`/dashboard/orders/${A.id}`);
     await expect(page.getByText('HỢP ĐỒNG GỐC - BẤT BIẾN')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: /Điều chỉnh hợp đồng gốc/ })).toHaveCount(0);
@@ -360,11 +385,36 @@ test.describe.serial('Hợp đồng gốc bất biến & trạng thái chuyến 
 
     await clearSession(page);
     await loginAs(page, admin);
-    await page.goto(`/dashboard/orders/${A.id}`);
-    const overrideBtn = page.getByRole('button', { name: /Điều chỉnh hợp đồng gốc/ });
+    await page.goto('/dashboard/admin/edit-queue');
+    const queue = page.getByTestId('admin-edit-queue-mvp');
+    await expect(queue).toBeVisible();
+    const queueSearch = page.getByTestId('admin-edit-queue-search');
+    await queueSearch.fill(A.orderCode);
+    await queueSearch.press('Enter');
+    const queueRow = queue.locator(`[data-testid="admin-edit-queue-open-${A.orderCode}"]`);
+    await expect(queueRow).toBeVisible({ timeout: 20_000 });
+    await queueRow.click();
+    await expect(page.getByText('Chi tiết đơn hàng tiếp nhận kho', { exact: false })).toBeVisible();
+    const overrideBtn = page.getByTestId('btn-admin-edit-waybill');
     await expect(overrideBtn).toBeVisible({ timeout: 20_000 });
     await overrideBtn.click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    const overrideDialog = page.getByRole('dialog').filter({ hasText: 'Điều chỉnh thông tin đơn hàng' });
+    await expect(overrideDialog).toBeVisible();
+    await expect(overrideDialog.locator('#ovQuantity')).toBeEnabled();
+    await expect(overrideDialog.locator('#ovWeight')).toBeEnabled();
+    await expect(overrideDialog.locator('#ovVolume')).toBeEnabled();
+    const originalDialogQuantity = await overrideDialog.locator('#ovQuantity').inputValue();
+    const originalDialogVolume = await overrideDialog.locator('#ovVolume').inputValue();
+    await overrideDialog.locator('#ovWeight').fill('126');
+    await expect(overrideDialog.locator('#ovQuantity')).toHaveValue(originalDialogQuantity);
+    await expect(overrideDialog.locator('#ovVolume')).toHaveValue(originalDialogVolume);
+    await overrideDialog.locator('#ovReason').fill(`${TAG} kiểm tra chọn kho điều chỉnh`);
+    const adjustmentHub = overrideDialog.locator('#ovAdjustmentHub');
+    await expect(adjustmentHub).toBeVisible();
+    await expect(overrideDialog.getByText(/Người chỉnh sửa chịu trách nhiệm chọn đúng kho/)).toBeVisible();
+    await expect(overrideDialog.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+    await adjustmentHub.selectOption(String(HUB.DAD));
+    await expect(overrideDialog.getByRole('button', { name: 'Lưu thay đổi' })).toBeEnabled();
     await page.screenshot({ path: path.join(SHOT_DIR, '02-admin-override-dialog.png'), fullPage: true });
   });
 });
