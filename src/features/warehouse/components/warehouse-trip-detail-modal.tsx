@@ -596,9 +596,9 @@ export function WarehouseTripDetailModal({
     setSelectedLabelData(allLabels);
   };
 
-  const [receiveDate, setReceiveDate] = useState<string>(
-    () => new Date().toISOString().split('T')[0]
-  );
+  const todayInVietnam = () =>
+    new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const [receiveDate, setReceiveDate] = useState<string>(() => todayInVietnam());
   const [licensePlate, setLicensePlate] = useState<string>('');
   const [driverName, setDriverName] = useState<string>('');
   const [rows, setRows] = useState<WarehouseRowItem[]>([]);
@@ -827,7 +827,7 @@ export function WarehouseTripDetailModal({
         !['CHƯA GÁN', 'CHƯA GÁN XE', 'XE XUẤT KHO'].includes(rawPlate.toUpperCase()) ? rawPlate : ''
       );
       setDriverName(tripGroup.driverName || '');
-      setReceiveDate(tripGroup.receiveDate || new Date().toISOString().split('T')[0]);
+      setReceiveDate(tripGroup.receiveDate || todayInVietnam());
 
       // If manifest lines are already available, manifest is the single source of truth for the trip
       if (manifest?.lines && manifest.lines.length > 0 && isManifestTripCode(tripGroup?.tripCode)) {

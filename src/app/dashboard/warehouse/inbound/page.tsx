@@ -225,7 +225,9 @@ function WarehouseInboundContent() {
   const [selectedReceiptData, setSelectedReceiptData] = useState<InboundReceiptData | null>(null);
 
   // Vehicle Header Fields (3 Red-Border Required Fields for Mode 1 - Frame UVtv4)
-  const [receiveDate, setReceiveDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const todayInVietnam = () =>
+    new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const [receiveDate, setReceiveDate] = useState(() => todayInVietnam());
   const [licensePlate, setLicensePlate] = useState('');
   const [driverName, setDriverName] = useState('');
 
@@ -250,7 +252,7 @@ function WarehouseInboundContent() {
   const resetMode1Form = useCallback(() => {
     setLicensePlate('');
     setDriverName('');
-    setReceiveDate(new Date().toISOString().split('T')[0]);
+    setReceiveDate(todayInVietnam());
     setMode1Rows([emptyWarehouseRow()]);
     try {
       if (typeof window !== 'undefined') {
