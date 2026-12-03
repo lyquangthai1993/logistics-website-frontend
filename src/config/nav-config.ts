@@ -136,6 +136,15 @@ export const navGroups: NavGroup[] = [
         access: { role: 'SUPER_ADMIN' }
       },
       {
+        title: 'Thời gian vận chuyển giữa các Hub',
+        url: '/dashboard/admin/hub-transit-routes',
+        icon: 'trips',
+        shortcut: ['h', 't'],
+        isActive: false,
+        items: [],
+        access: { role: 'SUPER_ADMIN' }
+      },
+      {
         title: 'Người dùng',
         url: '/dashboard/users',
         icon: 'teams',
