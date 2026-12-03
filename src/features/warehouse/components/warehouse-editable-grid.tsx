@@ -136,6 +136,7 @@ interface WarehouseEditableGridProps {
   isAdmin?: boolean;
   onRefreshMetrics?: () => void;
   isLoadingMetrics?: boolean;
+  isRefreshSuggested?: boolean;
   showAddressHint?: boolean;
   isInboundTripMode?: boolean;
   onInboundSingleOrder?: (row: WarehouseRowItem, rowIndex: number) => Promise<void> | void;
@@ -728,7 +729,7 @@ function OrderCodeCell({ row, column, table }: CellContext<WarehouseRowItem, unk
       const currentRow = allRows[idx] || r;
 
       if (inFlightCodeRef.current === trimmed) return;
-      if (lastSearchedCodeRef.current === trimmed && currentRow.id) return;
+      if (lastSearchedCodeRef.current === trimmed) return;
 
       inFlightCodeRef.current = trimmed;
       setIsSearching(true);
@@ -760,36 +761,25 @@ function OrderCodeCell({ row, column, table }: CellContext<WarehouseRowItem, unk
           }
         });
 
-        if (resWarehouse.ok) {
-          const resData = await resWarehouse.json().catch(() => null);
-          const items: any[] = resData?.data || [];
-          const matches = items.filter((it) => it.orderCode?.trim().toUpperCase() === trimmed);
-          // One order code may hold several cargo lines: prefer a line not yet on the note
-          // that still has stock here, then any unused line, then the first match.
-          foundOrder =
-            matches.find((it) => !usedIds.has(String(it.id)) && availableOutboundStock(it) > 0) ??
-            matches.find((it) => !usedIds.has(String(it.id))) ??
-            matches[0] ??
-            null;
-          foundInHubStock = !!foundOrder;
+        if (!resWarehouse.ok) {
+          throw new Error('Không thể tra cứu tồn kho khả dụng.');
         }
 
-        // 2. Nếu không có trong kho, tra cứu trực tiếp theo orderCode để báo rõ cho người dùng
-        if (!foundOrder) {
-          const resDirect = await fetch(`/api/v1/orders/${encodeURIComponent(trimmed)}`, {
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {})
-            }
-          });
-          if (resDirect.ok) {
-            const resDirectData = await resDirect.json().catch(() => null);
-            const directItem = resDirectData?.data || resDirectData;
-            if (directItem && directItem.orderCode?.trim().toUpperCase() === trimmed) {
-              foundOrder = directItem;
-            }
-          }
-        }
+        const resData = await resWarehouse.json().catch(() => null);
+        const items: any[] = Array.isArray(resData?.data)
+          ? resData.data
+          : Array.isArray(resData?.data?.data)
+            ? resData.data.data
+            : [];
+        const matches = items.filter((it) => it.orderCode?.trim().toUpperCase() === trimmed);
+        // One order code may hold several cargo lines: prefer a line not yet on the note
+        // that still has stock here, then any unused line, then the first match.
+        foundOrder =
+          matches.find((it) => !usedIds.has(String(it.id)) && availableOutboundStock(it) > 0) ??
+          matches.find((it) => !usedIds.has(String(it.id))) ??
+          matches[0] ??
+          null;
+        foundInHubStock = !!foundOrder;
 
         if (foundOrder && foundOrder.orderCode) {
           lastSearchedCodeRef.current = foundOrder.orderCode.trim().toUpperCase();
@@ -908,7 +898,7 @@ function OrderCodeCell({ row, column, table }: CellContext<WarehouseRowItem, unk
             );
           }
         } else {
-          lastSearchedCodeRef.current = '';
+          lastSearchedCodeRef.current = trimmed;
           meta?.updateRow(idx, {
             ...currentRow,
             id: undefined,
@@ -920,9 +910,12 @@ function OrderCodeCell({ row, column, table }: CellContext<WarehouseRowItem, unk
             totalWeight: 0,
             totalVolume: 0
           });
-          toast.error(`Không tìm thấy đơn hàng "${trimmed}" trong hệ thống kho!`);
+          toast.error(
+            `Mã ${trimmed} không có tồn kho khả dụng tại Hub hiện tại. Kiểm tra lại mã hoặc tình trạng nhập kho.`
+          );
         }
       } catch (err) {
+        lastSearchedCodeRef.current = trimmed;
         toast.error(`Lỗi khi tìm kiếm đơn hàng "${trimmed}"`);
       } finally {
         inFlightCodeRef.current = '';
@@ -1057,6 +1050,9 @@ function OrderCodeCell({ row, column, table }: CellContext<WarehouseRowItem, unk
 
   const handleOutboundChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextVal = e.target.value.toUpperCase();
+    if (nextVal.trim() !== lastSearchedCodeRef.current) {
+      lastSearchedCodeRef.current = '';
+    }
     setValue(nextVal);
     meta?.updateData(idx, 'orderCode', nextVal);
 
@@ -1321,7 +1317,12 @@ function QuantityCell({ getValue, row, column, table }: CellContext<WarehouseRow
         reason = `Số kiện xuất vượt tồn khả dụng (${availStock} kiện).`;
       } else if (!Number.isFinite(baseQty) || baseQty <= 0) {
         reason = 'Thiếu số kiện tồn gốc để tính tỷ lệ.';
-      } else if (!Number.isFinite(baseWeight) || baseWeight <= 0 || !Number.isFinite(baseVolume) || baseVolume <= 0) {
+      } else if (
+        !Number.isFinite(baseWeight) ||
+        baseWeight <= 0 ||
+        !Number.isFinite(baseVolume) ||
+        baseVolume <= 0
+      ) {
         reason = 'Số kg và số m³ gốc phải lớn hơn 0 mới tính được.';
       }
 
@@ -1470,7 +1471,11 @@ function QuantityCell({ getValue, row, column, table }: CellContext<WarehouseRow
         <div
           className={cn(
             'text-[9px] text-right font-semibold leading-tight',
-            isExceeded ? 'text-red-600 font-bold' : isPartialExport ? 'text-amber-600 dark:text-amber-400 font-bold' : 'text-slate-500'
+            isExceeded
+              ? 'text-red-600 font-bold'
+              : isPartialExport
+                ? 'text-amber-600 dark:text-amber-400 font-bold'
+                : 'text-slate-500'
           )}
         >
           {isExceeded ? `Vượt tồn!` : `Tồn: ${availStock}`}
@@ -2033,6 +2038,7 @@ export function WarehouseEditableGrid({
   isAdmin = false,
   onRefreshMetrics,
   isLoadingMetrics = false,
+  isRefreshSuggested = false,
   showAddressHint = true,
   isInboundTripMode = false,
   onInboundSingleOrder,
@@ -2702,13 +2708,13 @@ export function WarehouseEditableGrid({
               size='sm'
               onClick={onRefreshMetrics}
               disabled={isLoadingMetrics}
-              className='h-8 text-xs font-semibold border-slate-300 dark:border-slate-700'
-              title='Làm mới dữ liệu'
+              className={`h-8 text-xs font-semibold border-slate-300 dark:border-slate-700 ${isRefreshSuggested ? 'animate-pulse motion-reduce:animate-none' : ''}`}
+              title='Làm mới tồn kho'
             >
               <IconRefresh
                 className={`mr-1.5 h-3.5 w-3.5 text-blue-600 ${isLoadingMetrics ? 'animate-spin' : ''}`}
               />
-              Làm mới
+              Làm mới tồn kho
             </Button>
           )}
         </div>
