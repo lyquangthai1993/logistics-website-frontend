@@ -2,10 +2,20 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { IconEdit, IconPlus, IconRoute } from '@tabler/icons-react';
+import { IconEdit, IconPlus, IconRoute, IconTrash } from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog';
 import {
   Dialog,
   DialogContent,
@@ -35,6 +45,7 @@ import type { Hub } from '@/features/hubs/api/types';
 import { formatApiError } from '@/lib/api-error';
 import {
   useCreateHubTransitRouteMutation,
+  useDeleteHubTransitRouteMutation,
   useUpdateHubTransitRouteMutation
 } from '../api/mutations';
 import { hubTransitRoutesQueryOptions } from '../api/queries';
@@ -47,6 +58,7 @@ export function HubTransitRoutesManager() {
   const [editing, setEditing] = useState<HubTransitRouteConfig | null>(null);
   const [form, setForm] = useState<RouteForm>(emptyForm);
   const [isOpen, setIsOpen] = useState(false);
+  const [deleting, setDeleting] = useState<HubTransitRouteConfig | null>(null);
   const routesQuery = useQuery(hubTransitRoutesQueryOptions());
   const hubsQuery = useQuery({
     queryKey: ['hubs', 'route-configuration-options'],
@@ -54,6 +66,7 @@ export function HubTransitRoutesManager() {
   });
   const createMutation = useCreateHubTransitRouteMutation();
   const updateMutation = useUpdateHubTransitRouteMutation();
+  const deleteMutation = useDeleteHubTransitRouteMutation();
 
   const hubs = useMemo(() => hubsQuery.data?.data ?? [], [hubsQuery.data]);
   const routes = routesQuery.data ?? [];
@@ -120,10 +133,21 @@ export function HubTransitRoutesManager() {
     }
   };
 
+  const deleteRoute = async () => {
+    if (!deleting) return;
+    try {
+      await deleteMutation.mutateAsync(deleting.id);
+      toast.success('Đã xóa cấu hình tuyến. ETA của các chuyến đã xác nhận vẫn được giữ nguyên.');
+      setDeleting(null);
+    } catch (error) {
+      toast.error(formatApiError(error, 'Không thể xóa cấu hình tuyến.'));
+    }
+  };
+
   const renderHubOption = (hub: Hub) =>
     `${hub.name} · ${hub.city}${hub.isActive ? '' : ' (Ngừng hoạt động)'}`;
   const canSelectHub = (hub: Hub) =>
-    hub.isActive ||
+    (hub.level === 1 && hub.isActive) ||
     (editing?.originHubId === hub.id && form.originHubId === String(hub.id)) ||
     (editing?.destinationHubId === hub.id && form.destinationHubId === String(hub.id));
 
@@ -131,8 +155,8 @@ export function HubTransitRoutesManager() {
     <div className='space-y-2'>
       <div className='flex items-center justify-between gap-2'>
         <p className='text-xs text-muted-foreground'>
-          Thiết lập số ngày vận chuyển giữa các Hub. Ngày dự kiến được tính liên tục, kể cả cuối
-          tuần.
+          Thiết lập số ngày vận chuyển giữa các Hub cấp 1. Ngày dự kiến được tính liên tục, kể cả
+          cuối tuần.
         </p>
         <Button size='sm' className='h-8 gap-1.5 text-xs' onClick={openCreate}>
           <IconPlus className='h-3.5 w-3.5' />
@@ -214,6 +238,16 @@ export function HubTransitRoutesManager() {
                       >
                         {route.isActive ? 'Ngừng áp dụng' : 'Kích hoạt'}
                       </Button>
+                      <Button
+                        size='sm'
+                        variant='ghost'
+                        className='h-7 px-2 text-[10px] text-destructive hover:text-destructive'
+                        disabled={deleteMutation.isPending}
+                        onClick={() => setDeleting(route)}
+                      >
+                        <IconTrash className='mr-1 h-3 w-3' />
+                        Xóa
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -222,6 +256,33 @@ export function HubTransitRoutesManager() {
           </TableBody>
         </Table>
       </div>
+
+      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent className='gap-2 p-2'>
+          <AlertDialogHeader className='gap-1'>
+            <AlertDialogTitle className='text-sm'>Xóa cấu hình tuyến?</AlertDialogTitle>
+            <AlertDialogDescription className='text-xs'>
+              Xóa tuyến {deleting?.originHub?.name} → {deleting?.destinationHub?.name}. ETA đã lưu
+              trên các chuyến đã xác nhận sẽ không bị thay đổi.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className='-mx-2 -mb-2 gap-1 p-2'>
+            <AlertDialogCancel disabled={deleteMutation.isPending} className='h-8 text-xs'>
+              Giữ lại
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void deleteRoute();
+              }}
+              disabled={deleteMutation.isPending}
+              className='h-8 bg-destructive text-xs text-destructive-foreground hover:bg-destructive/90'
+            >
+              {deleteMutation.isPending ? 'Đang xóa…' : 'Xóa cấu hình'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={isOpen} onOpenChange={(open) => (open ? setIsOpen(true) : closeDialog())}>
         <DialogContent className='sm:max-w-xl p-0'>
@@ -244,11 +305,13 @@ export function HubTransitRoutesManager() {
                   <SelectValue placeholder='Chọn Hub xuất phát' />
                 </SelectTrigger>
                 <SelectContent>
-                  {hubs.map((hub) => (
-                    <SelectItem key={hub.id} value={String(hub.id)} disabled={!canSelectHub(hub)}>
-                      {renderHubOption(hub)}
-                    </SelectItem>
-                  ))}
+                  {hubs
+                    .filter((hub) => hub.level === 1)
+                    .map((hub) => (
+                      <SelectItem key={hub.id} value={String(hub.id)} disabled={!canSelectHub(hub)}>
+                        {renderHubOption(hub)}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>
@@ -264,11 +327,13 @@ export function HubTransitRoutesManager() {
                   <SelectValue placeholder='Chọn Hub nhận' />
                 </SelectTrigger>
                 <SelectContent>
-                  {hubs.map((hub) => (
-                    <SelectItem key={hub.id} value={String(hub.id)} disabled={!canSelectHub(hub)}>
-                      {renderHubOption(hub)}
-                    </SelectItem>
-                  ))}
+                  {hubs
+                    .filter((hub) => hub.level === 1)
+                    .map((hub) => (
+                      <SelectItem key={hub.id} value={String(hub.id)} disabled={!canSelectHub(hub)}>
+                        {renderHubOption(hub)}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>
