@@ -33,3 +33,7 @@ export async function updateHubTransitRoute(
   );
   return response.data.data;
 }
+
+export async function deleteHubTransitRoute(id: number): Promise<void> {
+  await apiClient.delete(`/api/v1/hub-transit-routes/${id}`);
+}

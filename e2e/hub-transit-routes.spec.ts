@@ -49,6 +49,30 @@ test('Super Admin configuration API is reflected on the route management screen'
   const routesJson = await routesResponse.json();
   const hubs = hubsJson?.data?.data ?? hubsJson?.data ?? [];
   const routes = routesJson?.data ?? [];
+  const levelTwoHub = hubs.find(
+    (hub: { isActive: boolean; level: number }) => hub.isActive && hub.level === 2
+  );
+  const levelOneHub = hubs.find(
+    (hub: { isActive: boolean; level: number }) => hub.isActive && hub.level === 1
+  );
+  expect(
+    levelTwoHub,
+    'An active level-2 Hub is required to verify route restrictions'
+  ).toBeTruthy();
+  expect(
+    levelOneHub,
+    'An active level-1 Hub is required to verify route restrictions'
+  ).toBeTruthy();
+  const rejectedLevelTwoRoute = await request.post(`${API_URL}/hub-transit-routes`, {
+    headers,
+    data: {
+      originHubId: levelOneHub!.id,
+      destinationHubId: levelTwoHub!.id,
+      transitDays: 1
+    },
+    timeout: 15_000
+  });
+  expect(rejectedLevelTwoRoute.status()).toBe(422);
   const configuredPairs = new Set(
     routes.map(
       (route: { originHubId: number; destinationHubId: number }) =>
@@ -56,12 +80,12 @@ test('Super Admin configuration API is reflected on the route management screen'
     )
   );
   const pair = hubs
-    .filter((hub: { isActive: boolean }) => hub.isActive)
+    .filter((hub: { isActive: boolean; level: number }) => hub.isActive && hub.level === 1)
     .flatMap((origin: { id: number }) =>
       hubs
         .filter(
-          (destination: { id: number; isActive: boolean }) =>
-            destination.isActive && destination.id !== origin.id
+          (destination: { id: number; isActive: boolean; level: number }) =>
+            destination.isActive && destination.level === 1 && destination.id !== origin.id
         )
         .map((destination: { id: number }) => ({ origin, destination }))
     )
@@ -83,6 +107,7 @@ test('Super Admin configuration API is reflected on the route management screen'
   expect(createResponse.status()).toBe(201);
   const createJson = await createResponse.json();
   const createdRoute = createJson?.data ?? createJson;
+  let deleted = false;
 
   try {
     const updateResponse = await request.patch(`${API_URL}/hub-transit-routes/${createdRoute.id}`, {
@@ -125,12 +150,19 @@ test('Super Admin configuration API is reflected on the route management screen'
     });
     await routeRow.getByRole('button', { name: 'Ngừng áp dụng' }).click();
     await expect(routeRow).toContainText('Ngừng áp dụng');
+    await routeRow.getByRole('button', { name: 'Xóa' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('ETA đã lưu');
+    await page.getByRole('button', { name: 'Xóa cấu hình' }).click();
+    await expect(routeRow).toHaveCount(0);
+    deleted = true;
   } finally {
-    const deactivateResponse = await request.patch(
-      `${API_URL}/hub-transit-routes/${createdRoute.id}`,
-      { headers, data: { isActive: false }, timeout: 15_000 }
-    );
-    expect(deactivateResponse.ok()).toBeTruthy();
+    if (!deleted) {
+      const deactivateResponse = await request.patch(
+        `${API_URL}/hub-transit-routes/${createdRoute.id}`,
+        { headers, data: { isActive: false }, timeout: 15_000 }
+      );
+      expect(deactivateResponse.ok()).toBeTruthy();
+    }
   }
 });
 
