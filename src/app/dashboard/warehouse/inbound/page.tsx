@@ -451,6 +451,9 @@ function WarehouseInboundContent() {
           driverName: g.driverName?.trim() || '',
           tripCode: g.tripCode || '—',
           receiveDate: toVietnamYmd(rawDate),
+          estimatedArrivalDate: g.estimatedArrivalDate
+            ? toVietnamYmd(g.estimatedArrivalDate)
+            : null,
           status: g.status ?? 'PENDING',
           isTransfer: !!g.isTransfer,
           orders: g.orders ?? [],
@@ -1191,7 +1194,7 @@ function WarehouseInboundContent() {
                   <table className='w-full min-w-[900px] text-[11px] text-left'>
                     <thead className='bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold border-b text-[10px]'>
                       <tr>
-                        <th className='py-1.5 px-2 w-[85px] whitespace-nowrap'>NGÀY</th>
+                        <th className='py-1.5 px-2 w-[105px] whitespace-nowrap'>NGÀY ĐẾN</th>
                         <th className='py-1.5 px-2 w-[115px] whitespace-nowrap'>
                           CHUYẾN XE / TRIP
                         </th>
@@ -1232,20 +1235,32 @@ function WarehouseInboundContent() {
                               key={grp.groupKey}
                               className='hover:bg-blue-50/40 dark:hover:bg-slate-800/40 transition-colors'
                             >
-                              <td className='py-1 px-2 w-[85px] whitespace-nowrap align-top text-[10px] font-medium text-slate-600 dark:text-slate-400'>
-                                <TripDateTooltip
-                                  dateText={formatTripDate(grp.receiveDate)}
-                                  mode='INBOUND'
-                                  tripCode={grp.tripCode}
-                                  status={grp.status}
-                                  invoiceCode={grp.invoiceCode}
-                                  createdAt={grp.createdAt}
-                                  updatedAt={grp.updatedAt}
-                                  confirmedAt={grp.confirmedAt}
-                                  deletedAt={grp.deletedAt}
-                                  creatorName={grp.creatorName}
-                                  operatorName={grp.operatorName}
-                                />
+                              <td className='py-1 px-2 w-[105px] whitespace-nowrap align-top text-[10px] font-medium text-slate-600 dark:text-slate-400'>
+                                {isPending && grp.isTransfer ? (
+                                  <span
+                                    className='text-[10px] text-slate-600 dark:text-slate-300'
+                                    title='Ngày dự kiến hàng đến Hub này'
+                                  >
+                                    <span className='block text-[9px] text-slate-400'>Dự kiến</span>
+                                    {grp.estimatedArrivalDate
+                                      ? formatTripDate(grp.estimatedArrivalDate)
+                                      : 'Chưa có lịch'}
+                                  </span>
+                                ) : (
+                                  <TripDateTooltip
+                                    dateText={formatTripDate(grp.receiveDate)}
+                                    mode='INBOUND'
+                                    tripCode={grp.tripCode}
+                                    status={grp.status}
+                                    invoiceCode={grp.invoiceCode}
+                                    createdAt={grp.createdAt}
+                                    updatedAt={grp.updatedAt}
+                                    confirmedAt={grp.confirmedAt}
+                                    deletedAt={grp.deletedAt}
+                                    creatorName={grp.creatorName}
+                                    operatorName={grp.operatorName}
+                                  />
+                                )}
                               </td>
                               <td className='py-1 px-2 w-[135px] whitespace-nowrap align-top'>
                                 <div className='space-y-0.5'>
@@ -1466,20 +1481,29 @@ function WarehouseInboundContent() {
                                   {grp.orders.length} đơn
                                 </Badge>
                               )}
-                              <TripDateTooltip
-                                dateText={`• ${formatTripDate(grp.receiveDate)}`}
-                                mode='INBOUND'
-                                tripCode={grp.tripCode}
-                                status={grp.status}
-                                invoiceCode={grp.invoiceCode}
-                                createdAt={grp.createdAt}
-                                updatedAt={grp.updatedAt}
-                                confirmedAt={grp.confirmedAt}
-                                deletedAt={grp.deletedAt}
-                                creatorName={grp.creatorName}
-                                operatorName={grp.operatorName}
-                                className='text-[10px] text-slate-400 dark:text-slate-500 font-medium'
-                              />
+                              {toTripStopStatus(grp.status) === 'PENDING' && grp.isTransfer ? (
+                                <span className='text-[10px] text-slate-500 dark:text-slate-400'>
+                                  • Dự kiến:{' '}
+                                  {grp.estimatedArrivalDate
+                                    ? formatTripDate(grp.estimatedArrivalDate)
+                                    : 'chưa có lịch'}
+                                </span>
+                              ) : (
+                                <TripDateTooltip
+                                  dateText={`• ${formatTripDate(grp.receiveDate)}`}
+                                  mode='INBOUND'
+                                  tripCode={grp.tripCode}
+                                  status={grp.status}
+                                  invoiceCode={grp.invoiceCode}
+                                  createdAt={grp.createdAt}
+                                  updatedAt={grp.updatedAt}
+                                  confirmedAt={grp.confirmedAt}
+                                  deletedAt={grp.deletedAt}
+                                  creatorName={grp.creatorName}
+                                  operatorName={grp.operatorName}
+                                  className='text-[10px] text-slate-400 dark:text-slate-500 font-medium'
+                                />
+                              )}
                             </div>
                             <div className='shrink-0'>
                               <TripStopStatusBadge status={grp.status} />

@@ -100,6 +100,15 @@ export const navGroups: NavGroup[] = [
         access: { role: 'SUPER_ADMIN,REPORT_VIEWER' }
       },
       {
+        title: 'Hàng đợi chỉnh sửa',
+        url: '/dashboard/admin/edit-queue',
+        icon: 'edit',
+        shortcut: ['e', 'q'],
+        isActive: false,
+        items: [],
+        access: { role: 'SUPER_ADMIN' }
+      },
+      {
         title: 'Theo dõi TRIP theo ngày',
         url: '/dashboard/admin/reports/trips',
         icon: 'trips',
@@ -122,6 +131,15 @@ export const navGroups: NavGroup[] = [
         url: '/dashboard/admin/hubs',
         icon: 'mapPin',
         shortcut: ['h', 'b'],
+        isActive: false,
+        items: [],
+        access: { role: 'SUPER_ADMIN' }
+      },
+      {
+        title: 'Thời gian vận chuyển giữa các Hub',
+        url: '/dashboard/admin/hub-transit-routes',
+        icon: 'trips',
+        shortcut: ['h', 't'],
         isActive: false,
         items: [],
         access: { role: 'SUPER_ADMIN' }

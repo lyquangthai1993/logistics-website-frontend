@@ -66,6 +66,7 @@ export interface InboundVehicleGroup {
   driverName: string;
   tripCode: string;
   receiveDate?: string;
+  estimatedArrivalDate?: string | null;
   status: string;
   isTransfer: boolean;
   orders: any[];
