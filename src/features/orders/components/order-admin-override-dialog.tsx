@@ -24,7 +24,6 @@ interface OrderAdminOverrideDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess?: (order: Order) => void;
-  warehouseHubId?: number | null;
 }
 
 const MIN_REASON_LENGTH = 5;
@@ -37,8 +36,7 @@ export function OrderAdminOverrideDialog({
   order,
   open,
   onOpenChange,
-  onSuccess,
-  warehouseHubId = null
+  onSuccess
 }: OrderAdminOverrideDialogProps) {
   const [quantity, setQuantity] = useState<number | ''>('');
   const [weight, setWeight] = useState<number | ''>('');
@@ -53,6 +51,7 @@ export function OrderAdminOverrideDialog({
   const [isExternalVehicleNeeded, setIsExternalVehicleNeeded] = useState(false);
   const [originHubId, setOriginHubId] = useState<number | ''>('');
   const [destinationHubId, setDestinationHubId] = useState<number | ''>('');
+  const [adjustmentHubId, setAdjustmentHubId] = useState<number | ''>('');
   const [auditReason, setAuditReason] = useState('');
 
   const { data: hubs = [] } = useQuery({ ...activeHubsQueryOptions(), enabled: open });
@@ -76,14 +75,12 @@ export function OrderAdminOverrideDialog({
     setIsExternalVehicleNeeded(Boolean(order.isExternalVehicleNeeded));
     setOriginHubId(order.originHubId ?? '');
     setDestinationHubId(order.destinationHubId ?? '');
+    setAdjustmentHubId('');
     setAuditReason('');
   }, [open, order]);
 
   const buildPayload = (): AdminOverrideOrderPayload => {
-    const payload: AdminOverrideOrderPayload = {
-      auditReason: auditReason.trim(),
-      ...(warehouseHubId ? { warehouseHubId: Number(warehouseHubId) } : {})
-    };
+    const payload: AdminOverrideOrderPayload = { auditReason: auditReason.trim() };
     if (quantity !== '' && Number(quantity) !== Number(order.totalQuantity ?? NaN)) {
       payload.totalQuantity = Number(quantity);
     }
@@ -123,8 +120,15 @@ export function OrderAdminOverrideDialog({
 
   const payload = buildPayload();
   const changedCount = Object.keys(payload).filter(
-    (key) => key !== 'auditReason' && key !== 'warehouseHubId'
+    (key) => key !== 'auditReason'
   ).length;
+  const hasMetricChange =
+    payload.totalQuantity !== undefined ||
+    payload.totalWeight !== undefined ||
+    payload.totalVolume !== undefined;
+  if (hasMetricChange && adjustmentHubId !== '') {
+    payload.warehouseHubId = Number(adjustmentHubId);
+  }
   const reasonValid = auditReason.trim().length >= MIN_REASON_LENGTH;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -216,6 +220,33 @@ export function OrderAdminOverrideDialog({
                   />
                 </div>
               </div>
+              {hasMetricChange && (
+                <div className='space-y-1.5 rounded border border-amber-300 bg-amber-50 p-2 dark:border-amber-800 dark:bg-amber-950/30'>
+                  <label htmlFor='ovAdjustmentHub' className='text-xs font-semibold'>
+                    Kho ghi nhận điều chỉnh
+                  </label>
+                  <NativeSelect
+                    id='ovAdjustmentHub'
+                    value={adjustmentHubId}
+                    onChange={(event) =>
+                      setAdjustmentHubId(event.target.value ? Number(event.target.value) : '')
+                    }
+                    required
+                    className='w-full'
+                  >
+                    <NativeSelectOption value=''>Chọn kho chịu điều chỉnh</NativeSelectOption>
+                    {hubs.map((hub) => (
+                      <NativeSelectOption key={hub.id} value={String(hub.id)}>
+                        {hub.name}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  <p className='text-[10px] text-amber-800 dark:text-amber-200'>
+                    Phiếu điều chỉnh mới sẽ ghi tại kho đã chọn. Người chỉnh sửa chịu trách nhiệm chọn đúng kho.
+                    Chỉ các thông số đã thay đổi mới được điều chỉnh.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className='bg-slate-50/70 dark:bg-slate-900/50 p-2 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-2'>
@@ -442,7 +473,12 @@ export function OrderAdminOverrideDialog({
             </Button>
             <Button
               type='submit'
-              disabled={mutation.isPending || !reasonValid || changedCount === 0}
+              disabled={
+                mutation.isPending ||
+                !reasonValid ||
+                changedCount === 0 ||
+                (hasMetricChange && adjustmentHubId === '')
+              }
               className='bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-50 dark:hover:bg-slate-200 dark:text-slate-900 cursor-pointer px-2'
             >
               {mutation.isPending ? 'Đang lưu...' : 'Lưu thay đổi'}
