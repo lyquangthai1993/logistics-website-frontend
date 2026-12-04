@@ -13,7 +13,22 @@ import { availableOutboundStock } from '../src/features/warehouse/lib/outbound-s
 
 const FRONTEND_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
 const API_URL = process.env.API_URL ?? 'http://localhost:4001/api/v1';
-const EVIDENCE_DIR = path.resolve(__dirname, '../test-results/outbound-stock-refresh');
+const EVIDENCE_TARGET = process.env.E2E_EVIDENCE_ENV === 'cloud-dev' ? 'cloud-dev' : 'local';
+const EVIDENCE_DIR = path.resolve(
+  __dirname,
+  `../evidence/outbound-stock-refresh-${EVIDENCE_TARGET}`
+);
+
+type RefreshCase = {
+  name: string;
+  initialStock: number;
+  initialWeight: number;
+  initialVolume: number;
+  outboundQuantity: number;
+  refreshedStock: number;
+  refreshedWeight: number;
+  refreshedVolume: number;
+};
 
 async function getToken(request: APIRequestContext, email: string, password: string) {
   const response = await request.post(`${API_URL}/auth/email/login`, {
@@ -32,7 +47,9 @@ async function updateInboundQuantity(
   token: string,
   tripCode: string,
   orderId: number,
-  quantity: number
+  quantity: number,
+  actualWeight: number,
+  actualVolume: number
 ) {
   const response = await request.post(`${API_URL}/warehouse/inbound/confirm`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -45,10 +62,10 @@ async function updateInboundQuantity(
         {
           id: orderId,
           actualQuantity: quantity,
-          actualWeight: quantity * 6.12,
-          actualVolume: quantity * 0.0422,
-          totalWeight: quantity * 6.12,
-          totalVolume: quantity * 0.0422
+          actualWeight,
+          actualVolume,
+          totalWeight: actualWeight,
+          totalVolume: actualVolume
         }
       ]
     }
@@ -59,13 +76,17 @@ async function updateInboundQuantity(
   ).toBeTruthy();
 }
 
-async function runRefreshCase(
-  browser: Browser,
-  request: APIRequestContext,
-  initialStock: number,
-  refreshedStock: number,
-  shouldClamp: boolean
-) {
+async function runRefreshCase(browser: Browser, request: APIRequestContext, scenario: RefreshCase) {
+  const {
+    initialStock,
+    initialWeight,
+    initialVolume,
+    outboundQuantity,
+    refreshedStock,
+    refreshedWeight,
+    refreshedVolume
+  } = scenario;
+  const shouldClamp = outboundQuantity > refreshedStock;
   const warehouseToken = await getToken(
     request,
     USER_WAREHOUSE_HCM.email,
@@ -100,8 +121,8 @@ async function runRefreshCase(
             orderCode,
             goodsDescription: 'Hàng kiểm thử làm mới tồn kho',
             totalQuantity: initialStock,
-            totalWeight: initialStock * 6.12,
-            totalVolume: initialStock * 0.0422,
+            totalWeight: initialWeight,
+            totalVolume: initialVolume,
             pickupAddress: 'Andromeda Hub - HCM',
             deliveryAddress: 'Hà Nội',
             province: 'Hà Nội',
@@ -120,7 +141,7 @@ async function runRefreshCase(
     inboundConfirmed = true;
 
     await Promise.all([
-      loginAs(inboundPage, USER_ADMIN, FRONTEND_URL),
+      loginAs(inboundPage, USER_WAREHOUSE_HCM, FRONTEND_URL),
       loginAs(outboundPage, USER_WAREHOUSE_HCM, FRONTEND_URL)
     ]);
     await inboundPage.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, {
@@ -147,8 +168,20 @@ async function runRefreshCase(
     const quantityInput = selectedRow.getByRole('spinbutton').first();
     await expect(quantityInput).toHaveValue(String(initialStock));
 
-    // Keep the outbound window's lookup at 50 while the inbound window updates the confirmed receipt.
-    await updateInboundQuantity(request, adminToken, tripCode!, orderId, refreshedStock);
+    // Keep the outbound window's requested quantity while the inbound window updates actual receipt metrics.
+    if (outboundQuantity !== initialStock) {
+      await quantityInput.fill(String(outboundQuantity));
+      await expect(quantityInput).toHaveValue(String(outboundQuantity));
+    }
+    await updateInboundQuantity(
+      request,
+      adminToken,
+      tripCode!,
+      orderId,
+      refreshedStock,
+      refreshedWeight,
+      refreshedVolume
+    );
     const refreshedLookup = await request.get(
       `${API_URL}/warehouse/orders?ids=${orderId}&flow=OUTBOUND_LOOKUP&limit=10`,
       { headers: { Authorization: `Bearer ${warehouseToken}` }, timeout: 15_000 }
@@ -168,6 +201,18 @@ async function runRefreshCase(
     );
     expect(availableOutboundStock(refreshedRows[0])).toBe(refreshedStock);
 
+    await inboundPage.goto(
+      `${FRONTEND_URL}/dashboard/warehouse/orders?search=${encodeURIComponent(orderCode)}`,
+      { waitUntil: 'domcontentloaded' }
+    );
+    const warehouseOrderRow = inboundPage.locator('tbody tr').filter({ hasText: orderCode });
+    await expect(warehouseOrderRow).toHaveCount(1, { timeout: 15_000 });
+    await expect(warehouseOrderRow.locator('td').nth(4)).toContainText(`${refreshedStock} /`);
+    await inboundPage.screenshot({
+      path: path.join(EVIDENCE_DIR, `${scenario.name}-warehouse-orders.png`),
+      fullPage: true
+    });
+
     const refreshButton = outboundPage.getByRole('button', {
       name: 'Làm mới tồn kho',
       exact: true
@@ -181,19 +226,30 @@ async function runRefreshCase(
       await expect
         .poll(() => refreshButton.evaluate((button) => button.classList.contains('animate-pulse')))
         .toBe(true);
+      await outboundPage.screenshot({
+        path: path.join(EVIDENCE_DIR, `${scenario.name}-overstock-error.png`),
+        fullPage: true
+      });
     }
 
     await refreshButton.click();
     await expect(selectedRow).toContainText(`Tồn: ${refreshedStock}`, { timeout: 15_000 });
-    const expectedOutboundQuantity = shouldClamp ? refreshedStock : initialStock;
+    const expectedOutboundQuantity = shouldClamp ? refreshedStock : outboundQuantity;
+    const expectedWeight =
+      Math.round(((refreshedWeight * expectedOutboundQuantity) / refreshedStock) * 1000) / 1000;
+    const expectedVolume =
+      Math.round(((refreshedVolume * expectedOutboundQuantity) / refreshedStock) * 1000) / 1000;
     await expect(quantityInput).toHaveValue(String(expectedOutboundQuantity));
     const metricInputs = selectedRow.getByRole('spinbutton');
-    await expect(metricInputs.nth(1)).toHaveValue(String(expectedOutboundQuantity * 6.12));
-    await expect(metricInputs.nth(2)).toHaveValue(
-      String(Math.round(expectedOutboundQuantity * 0.0422 * 1000) / 1000)
+    await expect(metricInputs.nth(1)).toHaveValue(String(expectedWeight));
+    await expect(metricInputs.nth(2)).toHaveValue(String(expectedVolume));
+    const refreshToast = outboundPage.getByText(
+      'Đã cập nhật lại tồn kho khả dụng của các dòng hàng!'
     );
+    await expect(refreshToast).toBeVisible();
+    await expect(refreshToast).toBeHidden({ timeout: 10_000 });
     await outboundPage.screenshot({
-      path: path.join(EVIDENCE_DIR, `stock-${initialStock}-to-${refreshedStock}.png`),
+      path: path.join(EVIDENCE_DIR, `${scenario.name}.png`),
       fullPage: true
     });
   } finally {
@@ -233,21 +289,68 @@ test.describe.serial('Outbound stock refresh local acceptance', () => {
     fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   });
 
-  test('stale 50 is clamped to refreshed stock 13 after backend rejects confirmation', async ({
-    browser,
-    request
-  }) => {
-    test.setTimeout(120_000);
-    await runRefreshCase(browser, request, 50, 13, true);
-  });
+  const scenarios: RefreshCase[] = [
+    {
+      name: 'case-01-keep-30-of-45',
+      initialStock: 32,
+      initialWeight: 384,
+      initialVolume: 2.56,
+      outboundQuantity: 30,
+      refreshedStock: 45,
+      refreshedWeight: 585,
+      refreshedVolume: 4.05
+    },
+    {
+      name: 'case-02-clamp-72-to-28',
+      initialStock: 72,
+      initialWeight: 900,
+      initialVolume: 6.48,
+      outboundQuantity: 72,
+      refreshedStock: 28,
+      refreshedWeight: 448,
+      refreshedVolume: 3.36
+    },
+    {
+      name: 'case-03-keep-20-of-37',
+      initialStock: 24,
+      initialWeight: 300,
+      initialVolume: 1.92,
+      outboundQuantity: 20,
+      refreshedStock: 37,
+      refreshedWeight: 481,
+      refreshedVolume: 3.33
+    },
+    {
+      name: 'case-04-clamp-50-to-41',
+      initialStock: 60,
+      initialWeight: 840,
+      initialVolume: 5.4,
+      outboundQuantity: 50,
+      refreshedStock: 41,
+      refreshedWeight: 697,
+      refreshedVolume: 4.51
+    },
+    {
+      name: 'case-05-keep-12-of-29',
+      initialStock: 18,
+      initialWeight: 270,
+      initialVolume: 2.16,
+      outboundQuantity: 12,
+      refreshedStock: 29,
+      refreshedWeight: 435,
+      refreshedVolume: 3.19
+    }
+  ];
 
-  test('requested 50 remains unchanged when refreshed stock is 55', async ({
-    browser,
-    request
-  }) => {
-    test.setTimeout(120_000);
-    await runRefreshCase(browser, request, 50, 55, false);
-  });
+  for (const scenario of scenarios) {
+    test(`${scenario.name}: refreshes latest stock, kg and m³ in separate inbound/outbound browser contexts`, async ({
+      browser,
+      request
+    }) => {
+      test.setTimeout(120_000);
+      await runRefreshCase(browser, request, scenario);
+    });
+  }
 
   test('unknown outbound code uses one Hub-scoped lookup and does not repeat on blur', async ({
     browser
