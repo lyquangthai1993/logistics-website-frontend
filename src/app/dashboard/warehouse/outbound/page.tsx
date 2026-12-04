@@ -462,18 +462,65 @@ function WarehouseOutboundContent() {
             const qty = exceeds ? stock : currentQty;
             const availableWeight = availableOutboundWeight(fresh, stock);
             const availableVolume = availableOutboundVolume(fresh, stock);
+            // The lookup describes the order, not the transfer planned on this note.
+            const keepPlannedTransfer =
+              activeView === 'MODE1_CUSTOMER' &&
+              (r.deliveryMode === 'HUB_L1' || r.deliveryMode === 'XE_BO');
+            const deliveryAddress =
+              fresh.destinationHub ||
+              fresh.deliveryAddress ||
+              (fresh.route?.includes('→') ? fresh.route.split('→')[1]?.trim() : '') ||
+              '';
+            const deliveryMode: WarehouseRowItem['deliveryMode'] =
+              activeView === 'MODE1_CUSTOMER'
+                ? 'DIRECT_CUSTOMER'
+                : fresh.destinationHubEntity?.level === 2
+                  ? 'XE_BO'
+                  : fresh.destinationHubEntity?.level === 1 || fresh.destinationHubId
+                    ? 'HUB_L1'
+                    : 'DIRECT_CUSTOMER';
             return {
               ...r,
-              goodsDescription: fresh.goodsDescription ?? r.goodsDescription,
+              id: fresh.id,
+              orderCode: fresh.orderCode ?? r.orderCode,
+              isExistingOrder: true,
+              status: fresh.status,
+              hubStatus: fresh.hubStatus ?? null,
+              goodsDescription: fresh.goodsDescription ?? '',
+              inboundQuantity: fresh.inboundQuantity,
+              outboundQuantity: fresh.outboundQuantity,
+              quantityAllocated: fresh.quantityAllocated,
+              weightAllocated: fresh.weightAllocated,
+              volumeAllocated: fresh.volumeAllocated,
               remainingQuantity: stock,
-              ...(exceeds
-                ? {
-                    totalQuantity: qty,
-                    quantityToExport: qty,
-                    totalWeight: proportionalMetric(availableWeight, qty, stock),
-                    totalVolume: proportionalMetric(availableVolume, qty, stock)
-                  }
-                : {})
+              totalQuantity: qty,
+              quantityToExport: qty,
+              baseOrderQuantity: stock,
+              baseOrderWeight: availableWeight,
+              baseOrderVolume: availableVolume,
+              totalWeight: proportionalMetric(availableWeight, qty, stock),
+              totalVolume: proportionalMetric(availableVolume, qty, stock),
+              pickupAddress: fresh.originHub || fresh.pickupAddress || '',
+              ...(keepPlannedTransfer
+                ? {}
+                : {
+                    deliveryAddress,
+                    originalDeliveryAddress: deliveryAddress,
+                    destinationHubId: fresh.destinationHubId ?? null,
+                    destinationHub: fresh.destinationHubEntity || null,
+                    destinationHubName:
+                      fresh.destinationHubName || fresh.destinationHubEntity?.name || null,
+                    deliveryMode
+                  }),
+              province: fresh.province || '',
+              accompanyingDocs: fresh.accompanyingDocs || '',
+              notes: fresh.notes || '',
+              isForCurrentHub: fresh.isForCurrentHub,
+              expectedInboundLicensePlate: fresh.expectedInboundLicensePlate ?? null,
+              hasPendingInboundTrip: Boolean(fresh.hasPendingInboundTrip),
+              pendingInboundTripCodes: fresh.pendingInboundTripCodes || [],
+              pendingInboundQuantity: fresh.pendingInboundQuantity || 0,
+              isReceivedInTrip: Boolean(fresh.isReceivedInTrip)
             };
           });
 
