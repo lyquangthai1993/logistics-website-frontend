@@ -462,6 +462,10 @@ function WarehouseOutboundContent() {
             const qty = exceeds ? stock : currentQty;
             const availableWeight = availableOutboundWeight(fresh, stock);
             const availableVolume = availableOutboundVolume(fresh, stock);
+            // The lookup describes the order, not the transfer planned on this note.
+            const keepPlannedTransfer =
+              activeView === 'MODE1_CUSTOMER' &&
+              (r.deliveryMode === 'HUB_L1' || r.deliveryMode === 'XE_BO');
             const deliveryAddress =
               fresh.destinationHub ||
               fresh.deliveryAddress ||
@@ -497,18 +501,22 @@ function WarehouseOutboundContent() {
               totalWeight: proportionalMetric(availableWeight, qty, stock),
               totalVolume: proportionalMetric(availableVolume, qty, stock),
               pickupAddress: fresh.originHub || fresh.pickupAddress || '',
-              deliveryAddress,
-              originalDeliveryAddress: deliveryAddress,
+              ...(keepPlannedTransfer
+                ? {}
+                : {
+                    deliveryAddress,
+                    originalDeliveryAddress: deliveryAddress,
+                    destinationHubId: fresh.destinationHubId ?? null,
+                    destinationHub: fresh.destinationHubEntity || null,
+                    destinationHubName:
+                      fresh.destinationHubName || fresh.destinationHubEntity?.name || null,
+                    deliveryMode
+                  }),
               province: fresh.province || '',
               accompanyingDocs: fresh.accompanyingDocs || '',
               notes: fresh.notes || '',
-              destinationHubId: fresh.destinationHubId ?? null,
-              destinationHub: fresh.destinationHubEntity || null,
-              destinationHubName:
-                fresh.destinationHubName || fresh.destinationHubEntity?.name || null,
               isForCurrentHub: fresh.isForCurrentHub,
               expectedInboundLicensePlate: fresh.expectedInboundLicensePlate ?? null,
-              deliveryMode,
               hasPendingInboundTrip: Boolean(fresh.hasPendingInboundTrip),
               pendingInboundTripCodes: fresh.pendingInboundTripCodes || [],
               pendingInboundQuantity: fresh.pendingInboundQuantity || 0,
