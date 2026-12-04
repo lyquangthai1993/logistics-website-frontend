@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "next dev -p 4000",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start -p 4000",
     "cleanup": "node scripts/cleanup.js",
     "typecheck": "tsc --noEmit",

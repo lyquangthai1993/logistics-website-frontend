@@ -58,7 +58,7 @@ import {
 import type { WaybillDetailData } from '@/features/warehouse/components/warehouse-waybill-detail-modal';
 import { resolveHubOption } from '@/features/warehouse/components/destination-hub-info-card';
 import { toast } from 'sonner';
-import { showApiErrorToast } from '@/lib/api-error';
+import { formatApiError, showApiErrorToast } from '@/lib/api-error';
 import PageContainer from '@/components/layout/page-container';
 import { renderWarehouseOrderStatusBadge } from '@/features/warehouse/components/warehouse-tables/columns';
 import { TripStopStatusBadge } from '@/features/warehouse/components/trip-stop-status-badge';
@@ -112,6 +112,21 @@ function WarehouseOutboundContent() {
   const [cancellingDraftCode, setCancellingDraftCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isRefreshSuggested, setIsRefreshSuggested] = useState(false);
+  const refreshAttentionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const suggestStockRefresh = () => {
+    setIsRefreshSuggested(true);
+    if (refreshAttentionTimeoutRef.current) clearTimeout(refreshAttentionTimeoutRef.current);
+    refreshAttentionTimeoutRef.current = setTimeout(() => setIsRefreshSuggested(false), 5000);
+  };
+
+  useEffect(
+    () => () => {
+      if (refreshAttentionTimeoutRef.current) clearTimeout(refreshAttentionTimeoutRef.current);
+    },
+    []
+  );
 
   // Outbound Receipt Modal State
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
@@ -383,6 +398,8 @@ function WarehouseOutboundContent() {
 
   // Refresh Metrics Button Action — re-reads hub stock of the rows on the note
   const handleRefreshMetrics = async () => {
+    setIsRefreshSuggested(false);
+    if (refreshAttentionTimeoutRef.current) clearTimeout(refreshAttentionTimeoutRef.current);
     setIsRefreshing(true);
     const token = tokenManager.getAccessToken();
 
@@ -428,11 +445,23 @@ function WarehouseOutboundContent() {
             const fresh =
               freshById.get(Number(r.id)) ||
               (r.orderCode ? freshByCode.get(r.orderCode.trim().toUpperCase()) : undefined);
-            if (!fresh) return r;
+            if (!fresh) {
+              if (!r.orderCode && !(Number(r.id) > 0)) return r;
+              return {
+                ...r,
+                remainingQuantity: 0,
+                totalQuantity: 0,
+                quantityToExport: 0,
+                totalWeight: 0,
+                totalVolume: 0
+              };
+            }
             const stock = availableOutboundStock(fresh);
             const currentQty = Number(r.totalQuantity) || 0;
             const exceeds = currentQty > stock;
             const qty = exceeds ? stock : currentQty;
+            const availableWeight = availableOutboundWeight(fresh, stock);
+            const availableVolume = availableOutboundVolume(fresh, stock);
             return {
               ...r,
               goodsDescription: fresh.goodsDescription ?? r.goodsDescription,
@@ -441,8 +470,8 @@ function WarehouseOutboundContent() {
                 ? {
                     totalQuantity: qty,
                     quantityToExport: qty,
-                    totalWeight: proportionalMetric(fresh.totalWeight, qty, fresh.totalQuantity),
-                    totalVolume: proportionalMetric(fresh.totalVolume, qty, fresh.totalQuantity)
+                    totalWeight: proportionalMetric(availableWeight, qty, stock),
+                    totalVolume: proportionalMetric(availableVolume, qty, stock)
                   }
                 : {})
             };
@@ -453,7 +482,21 @@ function WarehouseOutboundContent() {
         } else {
           setMode2Rows((prev) => applyFresh(prev));
         }
-        toast.success('Đã cập nhật lại tồn kho khả dụng của các dòng hàng!');
+        const missingCodes = activeRows
+          .filter(
+            (r) =>
+              !freshById.has(Number(r.id)) &&
+              !(r.orderCode && freshByCode.has(r.orderCode.trim().toUpperCase()))
+          )
+          .map((r) => r.orderCode)
+          .filter(Boolean);
+        if (missingCodes.length) {
+          toast.warning(
+            `Không tìm thấy ${missingCodes.join(', ')} trong tồn kho mới; số kiện đã được đặt về 0.`
+          );
+        } else {
+          toast.success('Đã cập nhật lại tồn kho khả dụng của các dòng hàng!');
+        }
       } else {
         fetchOrders();
         toast.success('Đã cập nhật lại thông số danh sách xuất kho!');
@@ -605,8 +648,9 @@ function WarehouseOutboundContent() {
       }
       if (r.remainingQuantity !== undefined && r.remainingQuantity !== null) {
         if (exportQty > r.remainingQuantity) {
+          suggestStockRefresh();
           toast.error(
-            `Đơn ${r.orderCode}: Số lượng xuất (${exportQty}) vượt quá tồn kho hiện tại (${r.remainingQuantity} kiện)!`
+            `Đơn ${r.orderCode}: Số lượng xuất (${exportQty}) vượt quá tồn kho hiện tại (${r.remainingQuantity} kiện). Bấm “Làm mới tồn kho” để tải lại tồn và tự điều chỉnh số kiện.`
           );
           return null;
         }
@@ -819,7 +863,18 @@ function WarehouseOutboundContent() {
       setActiveView('BOARD');
       fetchOrders();
     } catch (err: any) {
-      showApiErrorToast(err, 'Lỗi khi xuất kho');
+      const errorText = JSON.stringify(err?.response?.data ?? '').toLocaleLowerCase('vi');
+      const isStockMismatch =
+        Number(err?.response?.status) === 422 &&
+        errorText.includes('vượt quá tồn kho khả dụng còn lại');
+      if (isStockMismatch) {
+        suggestStockRefresh();
+        toast.error(
+          `${formatApiError(err, 'Số lượng xuất vượt quá tồn kho khả dụng.')} Bấm “Làm mới tồn kho” để tải lại tồn và tự điều chỉnh số kiện.`
+        );
+      } else {
+        showApiErrorToast(err, 'Lỗi khi xuất kho');
+      }
     } finally {
       setIsSubmitting(false);
       setTimeout(() => {
@@ -1845,6 +1900,7 @@ function WarehouseOutboundContent() {
                 isOutboundMode={true}
                 onRefreshMetrics={handleRefreshMetrics}
                 isLoadingMetrics={isRefreshing}
+                isRefreshSuggested={isRefreshSuggested}
               />
 
               <div className='flex justify-between items-center pt-3 border-t'>
