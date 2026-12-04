@@ -467,7 +467,7 @@ function WarehouseOutboundContent() {
               fresh.deliveryAddress ||
               (fresh.route?.includes('→') ? fresh.route.split('→')[1]?.trim() : '') ||
               '';
-            const deliveryMode =
+            const deliveryMode: WarehouseRowItem['deliveryMode'] =
               activeView === 'MODE1_CUSTOMER'
                 ? 'DIRECT_CUSTOMER'
                 : fresh.destinationHubEntity?.level === 2
