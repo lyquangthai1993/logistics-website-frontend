@@ -466,6 +466,11 @@ function WarehouseOutboundContent() {
             const keepPlannedTransfer =
               activeView === 'MODE1_CUSTOMER' &&
               (r.deliveryMode === 'HUB_L1' || r.deliveryMode === 'XE_BO');
+            const keepEditedDirectAddress =
+              activeView === 'MODE1_CUSTOMER' &&
+              r.deliveryMode === 'DIRECT_CUSTOMER' &&
+              r.originalDeliveryAddress !== undefined &&
+              r.deliveryAddress !== r.originalDeliveryAddress;
             const deliveryAddress =
               fresh.destinationHub ||
               fresh.deliveryAddress ||
@@ -504,7 +509,7 @@ function WarehouseOutboundContent() {
               ...(keepPlannedTransfer
                 ? {}
                 : {
-                    deliveryAddress,
+                    deliveryAddress: keepEditedDirectAddress ? r.deliveryAddress : deliveryAddress,
                     originalDeliveryAddress: deliveryAddress,
                     destinationHubId: fresh.destinationHubId ?? null,
                     destinationHub: fresh.destinationHubEntity || null,
