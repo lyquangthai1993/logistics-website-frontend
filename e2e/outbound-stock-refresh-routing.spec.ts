@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 
 const originHub = { id: 1, code: 'HCM', name: 'Andromeda Hub', city: 'Hồ Chí Minh', level: 1 };
-const destinations = [
+const deliveryCases = [
+  { deliveryMode: 'DIRECT_CUSTOMER', hub: null },
   {
     deliveryMode: 'HUB_L1',
     hub: { id: 2, code: 'HN', name: 'Hub Hà Nội', city: 'Hà Nội', level: 1 }
@@ -12,7 +13,7 @@ const destinations = [
   }
 ] as const;
 
-for (const { deliveryMode, hub } of destinations) {
+for (const { deliveryMode, hub } of deliveryCases) {
   test(`stock refresh preserves ${deliveryMode} in the outbound draft request`, async ({
     baseURL,
     context,
@@ -62,25 +63,37 @@ for (const { deliveryMode, hub } of destinations) {
       totalWeight: 120,
       totalVolume: 1.2
     };
+    const editedAddress = 'Địa chỉ giao khách đã sửa trên phiếu';
+    const controlAddress = 'Địa chỉ mới của dòng không sửa';
+    const controlOrder = {
+      ...order,
+      id: 43,
+      orderCode: 'E2E-REFRESH-ADDRESS-CONTROL',
+      deliveryAddress: 'Địa chỉ cũ của dòng không sửa'
+    };
+    const refreshedMetrics = { totalQuantity: 10, hubStock: 10, totalWeight: 150, totalVolume: 2 };
+
     await page.route('**/api/v1/**', async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/api/v1/hubs/active') {
-        return route.fulfill({ json: { data: [originHub, ...destinations.map((d) => d.hub)] } });
+        return route.fulfill({
+          json: { data: [originHub, ...deliveryCases.flatMap(({ hub }) => (hub ? [hub] : []))] }
+        });
       }
       if (
         url.pathname === '/api/v1/warehouse/orders' &&
         url.searchParams.get('flow') === 'OUTBOUND_LOOKUP'
       ) {
-        const refreshed = url.searchParams.get('ids') === String(order.id);
-        return route.fulfill({
-          json: {
-            data: [
-              refreshed
-                ? { ...order, totalQuantity: 10, hubStock: 10, totalWeight: 150, totalVolume: 2 }
-                : order
-            ]
-          }
-        });
+        const ids = url.searchParams.get('ids')?.split(',');
+        const data = ids
+          ? [
+              { ...order, ...refreshedMetrics },
+              { ...controlOrder, ...refreshedMetrics, deliveryAddress: controlAddress }
+            ].filter(({ id }) => ids.includes(String(id)))
+          : [order, controlOrder].filter(({ orderCode }) =>
+              url.searchParams.get('search')?.includes(orderCode)
+            );
+        return route.fulfill({ json: { data } });
       }
       if (
         url.pathname === '/api/v1/warehouse/outbound/draft' &&
@@ -104,12 +117,25 @@ for (const { deliveryMode, hub } of destinations) {
     await code.fill(order.orderCode);
     await code.press('Enter');
     await expect(row).toContainText('Tồn: 12');
-    await row.getByRole('button', { name: 'Thay đổi địa chỉ (Điều chuyển)' }).click();
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: new RegExp(hub.name) })
-      .click();
-    await expect(row).toContainText(hub.name);
+    const directAddress = row.getByPlaceholder('Địa chỉ giao khách...');
+    const controlRow = page.locator('tbody tr').nth(1);
+    const controlInput = controlRow.getByPlaceholder('Địa chỉ giao khách...');
+    if (hub) {
+      await row.getByRole('button', { name: 'Thay đổi địa chỉ (Điều chuyển)' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: new RegExp(hub.name) })
+        .click();
+      await expect(row).toContainText(hub.name);
+    } else {
+      await page.getByRole('button', { name: 'Thêm 1 dòng đơn mới' }).click();
+      const controlCode = controlRow.locator('td').nth(1).locator('input');
+      await controlCode.fill(controlOrder.orderCode);
+      await controlCode.press('Enter');
+      await expect(controlInput).toHaveValue(controlOrder.deliveryAddress);
+      await directAddress.fill(editedAddress);
+      await expect(directAddress).toHaveValue(editedAddress);
+    }
 
     await page.getByRole('button', { name: 'Làm mới tồn kho', exact: true }).click();
     await expect(row).toContainText('Tồn: 10');
@@ -117,6 +143,11 @@ for (const { deliveryMode, hub } of destinations) {
     await expect(metrics.nth(0)).toHaveValue('10');
     await expect(metrics.nth(1)).toHaveValue('150');
     await expect(metrics.nth(2)).toHaveValue('2');
+
+    if (!hub) {
+      await expect(directAddress).toHaveValue(editedAddress);
+      await expect(controlInput).toHaveValue(controlAddress);
+    }
 
     const [request] = await Promise.all([
       page.waitForRequest(
@@ -126,6 +157,27 @@ for (const { deliveryMode, hub } of destinations) {
       ),
       page.getByRole('button', { name: 'Lưu nháp (Chờ xử lý)', exact: true }).click()
     ]);
+    if (!hub) {
+      expect(request.postDataJSON()).toMatchObject({
+        mode: 'CUSTOMER',
+        items: [
+          {
+            orderId: order.id,
+            deliveryMode,
+            deliveryAddress: editedAddress,
+            quantityToExport: 10,
+            weightToExport: 150,
+            volumeToExport: 2
+          },
+          {
+            orderId: controlOrder.id,
+            deliveryMode,
+            deliveryAddress: controlAddress
+          }
+        ]
+      });
+      return;
+    }
     expect(request.postDataJSON()).toMatchObject({
       mode: 'TRANSFER',
       destinationHubId: hub.id,
