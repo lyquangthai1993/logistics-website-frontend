@@ -21,9 +21,10 @@ test('report trip Hub selector only lists active available Hubs and defaults to 
   const hubsResponse = await hubsResponsePromise;
   const responseBody = await hubsResponse.json();
   const payload = responseBody.data?.data ?? responseBody.data ?? responseBody;
-  const availableHubs = (Array.isArray(payload) ? payload : payload.data ?? [])
-    .filter((hub: { level?: number; isActive?: boolean; availableReport?: boolean }) =>
-      hub.level === 1 && hub.isActive === true && hub.availableReport === true
+  const availableHubs = (Array.isArray(payload) ? payload : (payload.data ?? []))
+    .filter(
+      (hub: { level?: number; isActive?: boolean; availableReport?: boolean }) =>
+        hub.level === 1 && hub.isActive === true && hub.availableReport === true
     )
     .toSorted((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'vi'));
 
@@ -38,6 +39,8 @@ test('report trip Hub selector only lists active available Hubs and defaults to 
 
   if (availableHubs.length === 1) {
     await expect(selector).toContainText(availableHubs[0].name);
+  } else {
+    await expect(selector).toContainText('Chọn Hub đang bật trong bộ lọc báo cáo');
   }
   await selector.click();
   const options = page.locator('button[data-testid^="warehouse-hub-filter-item-"]');
@@ -45,5 +48,4 @@ test('report trip Hub selector only lists active available Hubs and defaults to 
   for (const hub of availableHubs) {
     await expect(page.getByTestId(`warehouse-hub-filter-item-${hub.id}`)).toBeVisible();
   }
-
 });

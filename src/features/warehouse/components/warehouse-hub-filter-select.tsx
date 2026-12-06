@@ -215,12 +215,14 @@ export function WarehouseHubFilterSelect({
                 : reportScope
                   ? isLoading
                     ? 'Đang tải danh sách Hub...'
-                    : 'Chưa bật Hub cho bộ lọc báo cáo'
+                    : allHubs.length > 0
+                      ? 'Chọn Hub đang bật trong bộ lọc báo cáo'
+                      : 'Chưa bật Hub cho bộ lọc báo cáo'
                   : hasRestrictedHubs
-                  ? isLoading
-                    ? 'Đang tải kho...'
-                    : 'Không có kho khả dụng'
-                  : 'Tất cả kho'}
+                    ? isLoading
+                      ? 'Đang tải kho...'
+                      : 'Không có kho khả dụng'
+                    : 'Tất cả kho'}
             </span>
           </div>
           <IconChevronDown className='h-3.5 w-3.5 shrink-0 opacity-60' />
@@ -239,7 +241,9 @@ export function WarehouseHubFilterSelect({
               <span className='text-[10px] text-muted-foreground truncate'>
                 {selectedHub
                   ? `Đang xem: ${selectedHub.name}${selectedHub.city ? ` • ${selectedHub.city}` : ''}`
-                  : reportScope ? 'Chọn Hub đang bật trong bộ lọc báo cáo' : 'Chuyển nhanh góc nhìn theo Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo'}
+                  : reportScope
+                    ? 'Chọn Hub đang bật trong bộ lọc báo cáo'
+                    : 'Chuyển nhanh góc nhìn theo Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo'}
               </span>
             </div>
             {isFiltered && !hasRestrictedHubs && !reportScope && (
@@ -280,47 +284,48 @@ export function WarehouseHubFilterSelect({
           {/* Danh sách kho cuộn dọc */}
           <div className='max-h-64 overflow-y-auto divide-y divide-border/60 rounded border bg-white dark:bg-slate-950'>
             {/* Tùy chọn Tất cả kho */}
-            {!hasRestrictedHubs && !reportScope &&
+            {!hasRestrictedHubs &&
+              !reportScope &&
               (!search.trim() ||
                 'tất cả kho toàn hệ thống all'.includes(search.trim().toLowerCase())) && (
-              <button
-                type='button'
-                onClick={() => handleSelectHub('ALL')}
-                data-testid={`${testIdPrefix}-item-all`}
-                className={`flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left hover:bg-muted/70 transition-colors cursor-pointer ${
-                  !isFiltered ? 'bg-slate-100/80 dark:bg-slate-800/60' : ''
-                }`}
-              >
-                <div className='flex flex-col min-w-0 flex-1'>
-                  <div className='flex items-center gap-1.5'>
-                    <span className='text-xs font-semibold text-foreground truncate'>
-                      Tất cả kho
-                    </span>
-                    <span className='rounded border border-slate-200 bg-slate-100 px-1 py-0 text-[10px] font-mono font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'>
-                      ALL
-                    </span>
+                <button
+                  type='button'
+                  onClick={() => handleSelectHub('ALL')}
+                  data-testid={`${testIdPrefix}-item-all`}
+                  className={`flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left hover:bg-muted/70 transition-colors cursor-pointer ${
+                    !isFiltered ? 'bg-slate-100/80 dark:bg-slate-800/60' : ''
+                  }`}
+                >
+                  <div className='flex flex-col min-w-0 flex-1'>
+                    <div className='flex items-center gap-1.5'>
+                      <span className='text-xs font-semibold text-foreground truncate'>
+                        Tất cả kho
+                      </span>
+                      <span className='rounded border border-slate-200 bg-slate-100 px-1 py-0 text-[10px] font-mono font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+                        ALL
+                      </span>
+                    </div>
+                    <div className='flex flex-wrap items-center gap-1 mt-0.5'>
+                      <Badge
+                        variant='outline'
+                        className='text-[10px] px-1 py-0 h-4 bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/25'
+                      >
+                        Toàn hệ thống
+                      </Badge>
+                      <span className='text-[10px] text-muted-foreground truncate'>
+                        {reportScope ? '• Xem từng Hub Chính' : '• Gộp tất cả Hub & Trạm'}
+                      </span>
+                    </div>
                   </div>
-                  <div className='flex flex-wrap items-center gap-1 mt-0.5'>
-                    <Badge
-                      variant='outline'
-                      className='text-[10px] px-1 py-0 h-4 bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/25'
-                    >
-                      Toàn hệ thống
-                    </Badge>
-                    <span className='text-[10px] text-muted-foreground truncate'>
-                      {reportScope ? '• Xem từng Hub Chính' : '• Gộp tất cả Hub & Trạm'}
-                    </span>
+                  <div className='shrink-0'>
+                    {!isFiltered ? (
+                      <IconCheck className='h-3.5 w-3.5 text-[#0F3D62] dark:text-blue-400' />
+                    ) : (
+                      <IconBuildingWarehouse className='h-3.5 w-3.5 text-slate-400' />
+                    )}
                   </div>
-                </div>
-                <div className='shrink-0'>
-                  {!isFiltered ? (
-                    <IconCheck className='h-3.5 w-3.5 text-[#0F3D62] dark:text-blue-400' />
-                  ) : (
-                    <IconBuildingWarehouse className='h-3.5 w-3.5 text-slate-400' />
-                  )}
-                </div>
-              </button>
-            )}
+                </button>
+              )}
 
             {isLoading ? (
               <div className='flex items-center justify-center gap-1.5 py-3 text-xs text-muted-foreground'>
@@ -347,7 +352,8 @@ export function WarehouseHubFilterSelect({
                     onClick={() => !isDisabled && handleSelectHub(String(h.id))}
                     disabled={isDisabled}
                     data-testid={`${testIdPrefix}-item-${h.id}`}
-                    className={`flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left transition-colors ${isDisabled ? 'cursor-not-allowed opacity-45' : 'hover:bg-muted/70 cursor-pointer'} ${isSelected
+                    className={`flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left transition-colors ${isDisabled ? 'cursor-not-allowed opacity-45' : 'hover:bg-muted/70 cursor-pointer'} ${
+                      isSelected
                         ? isSatellite
                           ? 'bg-purple-50/70 dark:bg-purple-950/40'
                           : 'bg-blue-50/70 dark:bg-blue-950/40'
