@@ -1,12 +1,51 @@
 'use client';
 
 import { ColumnDef } from '@tanstack/react-table';
+import { useUpdateHubMutation } from '../../api/mutations';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { DataTableColumnHeader } from '@/components/ui/table/data-table-column-header';
 import { Icons } from '@/components/icons';
+import { showApiErrorToast, showApiSuccessToast } from '@/lib/api-error';
 import { CellAction } from './cell-action';
 import { HUB_STATUS_OPTIONS, HUB_LEVEL_OPTIONS } from './options';
 import type { Hub } from '../../api/types';
+
+function ReportAvailabilityCell({ hub }: { hub: Hub }) {
+  const updateHubMutation = useUpdateHubMutation();
+
+  const handleCheckedChange = (availableReport: boolean) => {
+    updateHubMutation.mutate(
+      { id: hub.id, payload: { availableReport } },
+      {
+        onSuccess: () =>
+          showApiSuccessToast(
+            availableReport
+              ? `Đã đưa ${hub.name} vào bộ lọc báo cáo`
+              : `Đã bỏ ${hub.name} khỏi bộ lọc báo cáo`
+          ),
+        onError: (error) =>
+          showApiErrorToast(error, 'Không thể cập nhật Hub trong bộ lọc báo cáo')
+      }
+    );
+  };
+
+  return (
+    <div className='flex items-center gap-1.5'>
+      <Switch
+        checked={hub.availableReport}
+        onCheckedChange={handleCheckedChange}
+        disabled={updateHubMutation.isPending}
+        data-testid={`hub-report-availability-${hub.id}`}
+        aria-label={`${hub.availableReport ? 'Bỏ' : 'Đưa'} ${hub.name} ${hub.availableReport ? 'khỏi' : 'vào'} bộ lọc báo cáo`}
+        size='sm'
+      />
+      <span className='text-muted-foreground text-[10px]'>
+        {hub.availableReport ? 'Có trong bộ lọc' : 'Không trong bộ lọc'}
+      </span>
+    </div>
+  );
+}
 
 export const columns: ColumnDef<Hub>[] = [
   {
@@ -214,6 +253,16 @@ export const columns: ColumnDef<Hub>[] = [
       options: HUB_STATUS_OPTIONS
     },
     enableColumnFilter: true,
+    enableSorting: true
+  },
+  {
+    id: 'availableReport',
+    accessorKey: 'availableReport',
+    header: ({ column }) => <DataTableColumnHeader column={column} title='Bộ lọc báo cáo' />,
+    cell: ({ row }) => <ReportAvailabilityCell hub={row.original} />,
+    meta: {
+      columnTitle: 'Bộ lọc báo cáo'
+    },
     enableSorting: true
   },
   {
