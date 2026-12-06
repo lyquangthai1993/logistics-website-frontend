@@ -25,6 +25,8 @@ export interface WarehouseHubOption {
   name: string;
   city?: string | null;
   level?: number;
+  isActive?: boolean;
+  availableReport?: boolean;
 }
 
 export interface WarehouseHubFilterSelectProps {
@@ -99,21 +101,27 @@ export function WarehouseHubFilterSelect({
     (isSuperAdmin || canViewReportFilter) && (!externalHubs || externalHubs.length === 0);
 
   const { data: fetchedHubs = [], isLoading } = useQuery<WarehouseHubOption[]>({
-    queryKey: ['hubs', reportScope ? 'level-1-all' : 'active-all'],
+    queryKey: ['hubs', reportScope ? 'report-available' : 'active-all'],
     queryFn: async () => {
       const res = await apiClient.get<any>(
-        reportScope ? '/api/v1/hubs?level=1&limit=100' : '/api/v1/hubs/active'
+        reportScope
+          ? '/api/v1/hubs?level=1&limit=100&isActive=true&availableReport=true'
+          : '/api/v1/hubs/active'
       );
       const payload = res.data?.data ?? res.data ?? res;
       return Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
     },
     enabled: shouldFetch,
-    staleTime: 5 * 60 * 1000
+    staleTime: reportScope ? 30 * 1000 : 5 * 60 * 1000
   });
 
   const allHubs = useMemo(() => {
     const raw = externalHubs && externalHubs.length > 0 ? externalHubs : fetchedHubs;
-    const scoped = reportScope ? raw.filter((hub) => hub.level === 1) : raw;
+    const scoped = reportScope
+      ? raw.filter(
+          (hub) => hub.level === 1 && hub.isActive === true && hub.availableReport === true
+        )
+      : raw;
     return scoped.toSorted((a, b) => {
       const levelA = a.level || 1;
       const levelB = b.level || 1;
@@ -132,6 +140,20 @@ export function WarehouseHubFilterSelect({
       onChange(String(restrictedHub.id));
     }
   }, [onChange, restrictedHub, value]);
+
+  useEffect(() => {
+    if (!reportScope || isLoading) return;
+
+    const selectedHubIsAvailable = allHubs.some((hub) => String(hub.id) === value);
+    if (selectedHubIsAvailable) return;
+
+    if (allHubs.length === 1) {
+      onChange(String(allHubs[0].id));
+      return;
+    }
+
+    if (value && value !== 'ALL') onChange('ALL');
+  }, [allHubs, isLoading, onChange, reportScope, value]);
 
   const filteredHubs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -190,7 +212,11 @@ export function WarehouseHubFilterSelect({
             <span className='truncate'>
               {selectedHub
                 ? `${selectedHub.name}${selectedHub.city ? ` (${selectedHub.city})` : ''}`
-                : hasRestrictedHubs
+                : reportScope
+                  ? isLoading
+                    ? 'Đang tải danh sách Hub...'
+                    : 'Chưa bật Hub cho bộ lọc báo cáo'
+                  : hasRestrictedHubs
                   ? isLoading
                     ? 'Đang tải kho...'
                     : 'Không có kho khả dụng'
@@ -213,10 +239,10 @@ export function WarehouseHubFilterSelect({
               <span className='text-[10px] text-muted-foreground truncate'>
                 {selectedHub
                   ? `Đang xem: ${selectedHub.name}${selectedHub.city ? ` • ${selectedHub.city}` : ''}`
-                  : reportScope ? 'Chọn Cấp 1 • Hub Chính để xem báo cáo' : 'Chuyển nhanh góc nhìn theo Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo'}
+                  : reportScope ? 'Chọn Hub đang bật trong bộ lọc báo cáo' : 'Chuyển nhanh góc nhìn theo Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo'}
               </span>
             </div>
-            {isFiltered && !hasRestrictedHubs && (
+            {isFiltered && !hasRestrictedHubs && !reportScope && (
               <Button
                 type='button'
                 variant='default'
@@ -254,7 +280,7 @@ export function WarehouseHubFilterSelect({
           {/* Danh sách kho cuộn dọc */}
           <div className='max-h-64 overflow-y-auto divide-y divide-border/60 rounded border bg-white dark:bg-slate-950'>
             {/* Tùy chọn Tất cả kho */}
-            {!hasRestrictedHubs &&
+            {!hasRestrictedHubs && !reportScope &&
               (!search.trim() ||
                 'tất cả kho toàn hệ thống all'.includes(search.trim().toLowerCase())) && (
               <button
