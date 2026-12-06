@@ -33,7 +33,7 @@ export interface WarehouseHubFilterSelectProps {
   hubs?: WarehouseHubOption[];
   className?: string;
   reportScope?: boolean;
-  restrictedHubCode?: string;
+  restrictedHubCodes?: string[];
   testIdPrefix?: string;
 }
 
@@ -79,7 +79,7 @@ export function WarehouseHubFilterSelect({
   hubs: externalHubs,
   className = '',
   reportScope = false,
-  restrictedHubCode,
+  restrictedHubCodes,
   testIdPrefix = 'warehouse-hub-filter'
 }: WarehouseHubFilterSelectProps) {
   const { user } = useAuthStore();
@@ -122,8 +122,9 @@ export function WarehouseHubFilterSelect({
     });
   }, [externalHubs, fetchedHubs, reportScope]);
 
-  const restrictedHub = restrictedHubCode
-    ? allHubs.find((hub) => hub.code === restrictedHubCode)
+  const hasRestrictedHubs = Boolean(restrictedHubCodes?.length);
+  const restrictedHub = restrictedHubCodes?.length
+    ? allHubs.find((hub) => restrictedHubCodes.includes(hub.code ?? ''))
     : undefined;
 
   useEffect(() => {
@@ -189,7 +190,7 @@ export function WarehouseHubFilterSelect({
             <span className='truncate'>
               {selectedHub
                 ? `${selectedHub.name}${selectedHub.city ? ` (${selectedHub.city})` : ''}`
-                : restrictedHubCode
+                : hasRestrictedHubs
                   ? isLoading
                     ? 'Đang tải kho...'
                     : 'Không có kho khả dụng'
@@ -215,7 +216,7 @@ export function WarehouseHubFilterSelect({
                   : reportScope ? 'Chọn Cấp 1 • Hub Chính để xem báo cáo' : 'Chuyển nhanh góc nhìn theo Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo'}
               </span>
             </div>
-            {isFiltered && !restrictedHubCode && (
+            {isFiltered && !hasRestrictedHubs && (
               <Button
                 type='button'
                 variant='default'
@@ -253,7 +254,7 @@ export function WarehouseHubFilterSelect({
           {/* Danh sách kho cuộn dọc */}
           <div className='max-h-64 overflow-y-auto divide-y divide-border/60 rounded border bg-white dark:bg-slate-950'>
             {/* Tùy chọn Tất cả kho */}
-            {!restrictedHubCode &&
+            {!hasRestrictedHubs &&
               (!search.trim() ||
                 'tất cả kho toàn hệ thống all'.includes(search.trim().toLowerCase())) && (
               <button
@@ -309,7 +310,9 @@ export function WarehouseHubFilterSelect({
                 const isSelected = String(h.id) === normalizedValue;
                 const badgeInfo = getHubTypeBadge(h);
                 const isSatellite = badgeInfo.isSatellite;
-                const isDisabled = Boolean(restrictedHubCode && h.code !== restrictedHubCode);
+                const isDisabled = Boolean(
+                  hasRestrictedHubs && !restrictedHubCodes?.includes(h.code ?? '')
+                );
 
                 return (
                   <button
@@ -375,7 +378,7 @@ export function WarehouseHubFilterSelect({
         </PopoverContent>
       </Popover>
 
-      {isFiltered && !restrictedHubCode && (
+      {isFiltered && !hasRestrictedHubs && (
         <button
           type='button'
           data-testid={`${testIdPrefix}-clear`}

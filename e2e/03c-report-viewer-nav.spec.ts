@@ -19,7 +19,7 @@ test.describe('[RBAC] REPORT_VIEWER navigation role normalization', () => {
           data: [
             { id: 1, code: 'HUB-HCM-01', name: 'Andromeda Hub - HCM', city: 'TP. Hồ Chí Minh', level: 1 },
             { id: 2, code: 'HUB-DAD-01', name: 'Magellan Hub - Đà Nẵng', city: 'Đà Nẵng', level: 1 },
-            { id: 3, code: 'HUB-HYN-01', name: 'Polaris Hub - Hưng Yên', city: 'Hưng Yên', level: 1 }
+            { id: 3, code: 'HUB-HYN-02', name: 'Polaris Hub - Hưng Yên', city: 'Hưng Yên', level: 1 }
           ]
         })
       })
@@ -54,6 +54,7 @@ test.describe('[RBAC] REPORT_VIEWER navigation role normalization', () => {
             range: { fromDate: '2026-11-19', toDate: '2026-11-19' },
             dailySeries: [],
             hub: { id: 1, code: 'HCM', name: 'Ho Chi Minh', level: 1 },
+            hubReports: [],
             reportDate: '2026-11-19',
             cronInfo: {
               jobKey: '',
@@ -116,7 +117,7 @@ test.describe('[RBAC] REPORT_VIEWER navigation role normalization', () => {
     await page.reload();
 
     await page.goto('/dashboard/admin/reports');
-    await page.getByRole('button', { name: 'Toggle Sidebar' }).first().click();
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).last().click();
 
     await expect(page.locator('a[href="/dashboard/admin/reports"]').first()).toBeVisible();
     await expect(page.locator('a[href="/dashboard/admin/reports/trips"]')).toHaveCount(0);
@@ -127,7 +128,12 @@ test.describe('[RBAC] REPORT_VIEWER navigation role normalization', () => {
     await expect(page.getByTestId('warehouse-hub-filter-item-all')).toHaveCount(0);
     await expect(
       page.locator('button[data-testid^="warehouse-hub-filter-item-"][disabled]')
-    ).toHaveCount(2);
+    ).toHaveCount(1);
+    await expect(
+      page
+        .locator('button[data-testid^="warehouse-hub-filter-item-"]')
+        .filter({ hasText: 'Polaris Hub - Hưng Yên' })
+    ).toBeEnabled();
 
     for (const href of [
       '/dashboard/admin/cronjobs',
