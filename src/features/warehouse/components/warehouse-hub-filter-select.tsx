@@ -25,6 +25,7 @@ export interface WarehouseHubOption {
   name: string;
   city?: string | null;
   level?: number;
+  isActive?: boolean;
   availableReport?: boolean;
 }
 
@@ -102,7 +103,7 @@ export function WarehouseHubFilterSelect({
     queryFn: async () => {
       const res = await apiClient.get<any>(
         reportScope
-          ? '/api/v1/hubs?level=1&limit=100&availableReport=true'
+          ? '/api/v1/hubs?level=1&limit=100&isActive=true&availableReport=true'
           : '/api/v1/hubs/active'
       );
       const payload = res.data?.data ?? res.data ?? res;
@@ -115,7 +116,9 @@ export function WarehouseHubFilterSelect({
   const allHubs = useMemo(() => {
     const raw = externalHubs && externalHubs.length > 0 ? externalHubs : fetchedHubs;
     const scoped = reportScope
-      ? raw.filter((hub) => hub.level === 1 && hub.availableReport === true)
+      ? raw.filter(
+          (hub) => hub.level === 1 && hub.isActive === true && hub.availableReport === true
+        )
       : raw;
     return scoped.toSorted((a, b) => {
       const levelA = a.level || 1;

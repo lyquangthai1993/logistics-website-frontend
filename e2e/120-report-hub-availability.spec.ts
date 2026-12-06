@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { loginAs, TEST_USERS } from './helpers/auth';
 
-test('report trip Hub selector only lists available Hubs and defaults to the only eligible Hub', async ({
+test('report trip Hub selector only lists active available Hubs and defaults to the only eligible Hub', async ({
   page
 }) => {
   test.setTimeout(180_000);
@@ -13,6 +13,7 @@ test('report trip Hub selector only lists available Hubs and defaults to the onl
     return (
       response.status() === 200 &&
       url.pathname.endsWith('/api/v1/hubs') &&
+      url.searchParams.get('isActive') === 'true' &&
       url.searchParams.get('availableReport') === 'true'
     );
   });
@@ -21,8 +22,8 @@ test('report trip Hub selector only lists available Hubs and defaults to the onl
   const responseBody = await hubsResponse.json();
   const payload = responseBody.data?.data ?? responseBody.data ?? responseBody;
   const availableHubs = (Array.isArray(payload) ? payload : payload.data ?? [])
-    .filter((hub: { level?: number; availableReport?: boolean }) =>
-      hub.level === 1 && hub.availableReport === true
+    .filter((hub: { level?: number; isActive?: boolean; availableReport?: boolean }) =>
+      hub.level === 1 && hub.isActive === true && hub.availableReport === true
     )
     .toSorted((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'vi'));
 
