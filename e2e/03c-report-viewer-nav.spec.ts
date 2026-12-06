@@ -17,9 +17,9 @@ test.describe('[RBAC] REPORT_VIEWER navigation role normalization', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           data: [
-            { id: 1, code: 'HUB-HCM-01', name: 'Andromeda Hub - HCM', city: 'TP. Hồ Chí Minh', level: 1 },
-            { id: 2, code: 'HUB-DAD-01', name: 'Magellan Hub - Đà Nẵng', city: 'Đà Nẵng', level: 1 },
-            { id: 3, code: 'HUB-HYN-01', name: 'Polaris Hub - Hưng Yên', city: 'Hưng Yên', level: 1 }
+            { id: 1, code: 'HUB-HCM-01', name: 'Andromeda Hub - HCM', city: 'TP. Hồ Chí Minh', level: 1, availableReport: true },
+            { id: 2, code: 'HUB-DAD-01', name: 'Magellan Hub - Đà Nẵng', city: 'Đà Nẵng', level: 1, availableReport: false },
+            { id: 3, code: 'HUB-HYN-01', name: 'Polaris Hub - Hưng Yên', city: 'Hưng Yên', level: 1, availableReport: false }
           ]
         })
       })
@@ -125,9 +125,7 @@ test.describe('[RBAC] REPORT_VIEWER navigation role normalization', () => {
     await expect(hubSelector).toContainText('Andromeda Hub - HCM');
     await hubSelector.click();
     await expect(page.getByTestId('warehouse-hub-filter-item-all')).toHaveCount(0);
-    await expect(
-      page.locator('button[data-testid^="warehouse-hub-filter-item-"][disabled]')
-    ).toHaveCount(2);
+    await expect(page.locator('button[data-testid^="warehouse-hub-filter-item-"]')).toHaveCount(1);
 
     for (const href of [
       '/dashboard/admin/cronjobs',
