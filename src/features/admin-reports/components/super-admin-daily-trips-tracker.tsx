@@ -827,6 +827,7 @@ export function SuperAdminDailyTripsTracker() {
               <WarehouseHubFilterSelect
                 value={selectedHubId}
                 onChange={(val) => setSelectedHubId(val)}
+                reportScope
               />
 
               {/* Lọc Chiều Xe Nhập / Xe Xuất */}
