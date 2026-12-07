@@ -1781,39 +1781,41 @@ export function WarehouseTripDetailModal({
           )}
 
           {/* Route stops: per-hub processing status */}
-          {manifest && manifest.stops.length > 0 && (
+          {manifest && manifest.stops.some((s) => s.hubLevel === 1) && (
             <div className='flex flex-wrap items-center gap-1 text-[10px]'>
               <span className='font-semibold text-slate-600 dark:text-slate-300'>Lộ trình xe:</span>
-              {manifest.stops.map((s, idx) => {
-                const isSelectedStop = s.hubId === (selectedAdminHubId ?? manifest.currentHubId);
-                return (
-                  <React.Fragment key={s.hubId}>
-                    {idx > 0 && <IconChevronRight className='h-3 w-3 text-slate-400' />}
-                    <button
-                      type='button'
-                      disabled={!isAdmin}
-                      onClick={() => {
-                        if (isAdmin) {
-                          setSelectedAdminHubId(s.hubId);
+              {manifest.stops
+                .filter((s) => s.hubLevel === 1)
+                .map((s, idx) => {
+                  const isSelectedStop = s.hubId === (selectedAdminHubId ?? manifest.currentHubId);
+                  return (
+                    <React.Fragment key={s.hubId}>
+                      {idx > 0 && <IconChevronRight className='h-3 w-3 text-slate-400' />}
+                      <button
+                        type='button'
+                        disabled={!isAdmin}
+                        onClick={() => {
+                          if (isAdmin) {
+                            setSelectedAdminHubId(s.hubId);
+                          }
+                        }}
+                        title={
+                          isAdmin
+                            ? `Nhấp để chuyển sang xem / kiểm đếm tại trạm ${s.hubName}`
+                            : s.hubName
                         }
-                      }}
-                      title={
-                        isAdmin
-                          ? `Nhấp để chuyển sang xem / kiểm đếm tại trạm ${s.hubName}`
-                          : s.hubName
-                      }
-                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 transition-colors ${
-                        isSelectedStop
-                          ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/40 font-bold text-blue-950 dark:text-blue-200'
-                          : 'border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700'
-                      } ${isAdmin ? 'cursor-pointer hover:border-blue-300' : 'cursor-default'}`}
-                    >
-                      <span>{s.hubName}</span>
-                      <TripStopStatusBadge status={s.status} className='h-3.5 px-1 text-[9px]' />
-                    </button>
-                  </React.Fragment>
-                );
-              })}
+                        className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 transition-colors ${
+                          isSelectedStop
+                            ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/40 font-bold text-blue-950 dark:text-blue-200'
+                            : 'border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700'
+                        } ${isAdmin ? 'cursor-pointer hover:border-blue-300' : 'cursor-default'}`}
+                      >
+                        <span>{s.hubName}</span>
+                        <TripStopStatusBadge status={s.status} className='h-3.5 px-1 text-[9px]' />
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
             </div>
           )}
 
