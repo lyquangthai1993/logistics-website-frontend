@@ -53,7 +53,6 @@ export async function getUsers(filters: UserFilters = {}): Promise<UsersResponse
   return {
     data: usersList,
     hasNextPage,
-    total_users: usersList.length,
     users: usersList
   };
 }
