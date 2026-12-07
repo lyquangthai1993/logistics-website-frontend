@@ -2200,6 +2200,47 @@ export function WarehouseEditableGrid({
       const token = tokenManager.getAccessToken();
       const seenCodes = new Set<string>();
       const hydrated: WarehouseRowItem[] = [];
+      const requestedCodes = Array.from(
+        new Set(
+          targetRows
+            .filter(
+              (row) =>
+                !row.id &&
+                row.orderCode?.trim() &&
+                !row.orderCode.trim().toUpperCase().startsWith('(TỰ SINH')
+            )
+            .map((row) => row.orderCode!.trim().toUpperCase())
+        )
+      );
+      let ordersByCode = new Map<string, any>();
+      try {
+        const q = new URLSearchParams({
+          page: '1',
+          limit: String(Math.max(requestedCodes.length, 1)),
+          lookupCodes: requestedCodes.join(','),
+          flow: 'OUTBOUND_LOOKUP'
+        });
+        const res = await fetch(`/api/v1/warehouse/orders?${q.toString()}`, {
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          }
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          const payload = json?.meta ? json : (json?.data ?? json);
+          const list: any[] = Array.isArray(payload?.data)
+            ? payload.data
+            : Array.isArray(payload)
+              ? payload
+              : [];
+          ordersByCode = new Map(
+            list.map((order) => [order.orderCode?.trim().toUpperCase(), order])
+          );
+        }
+      } catch {
+        // Keep pasted rows intact; outbound validation handles lookup failures.
+      }
 
       for (const rowItem of targetRows) {
         const code = rowItem.orderCode?.trim().toUpperCase();
@@ -2220,82 +2261,57 @@ export function WarehouseEditableGrid({
           continue;
         }
 
-        try {
-          const q = new URLSearchParams({
-            page: '1',
-            limit: '20',
-            search: code,
-            flow: 'OUTBOUND_LOOKUP'
+        const found = ordersByCode.get(code);
+        if (found) {
+          const availStock = availableOutboundStock(found);
+          const requestedQty = Number(rowItem.totalQuantity) || 0;
+          const exportQty =
+            requestedQty > 0 && requestedQty <= availStock ? requestedQty : availStock;
+          const remWeight = availableOutboundWeight(found, availStock);
+          const remVolume = availableOutboundVolume(found, availStock);
+          hydrated.push({
+            ...rowItem,
+            id: found.id,
+            status: found.status,
+            hubStatus: found.hubStatus,
+            orderCode: found.orderCode,
+            goodsDescription: found.goodsDescription || rowItem.goodsDescription || '',
+            totalQuantity: exportQty,
+            remainingQuantity: availStock,
+            quantityToExport: exportQty,
+            inboundQuantity: found.inboundQuantity,
+            outboundQuantity: found.outboundQuantity,
+            baseOrderQuantity: availStock,
+            baseOrderWeight: remWeight,
+            baseOrderVolume: remVolume,
+            totalWeight:
+              Number(rowItem.totalWeight) > 0 && exportQty < availStock
+                ? Number(rowItem.totalWeight)
+                : exportQty >= availStock
+                  ? remWeight
+                  : proportionalMetric(remWeight, exportQty, availStock),
+            totalVolume:
+              Number(rowItem.totalVolume) > 0 && exportQty < availStock
+                ? Number(rowItem.totalVolume)
+                : exportQty >= availStock
+                  ? remVolume
+                  : proportionalMetric(remVolume, exportQty, availStock),
+            pickupAddress:
+              found.originHub || found.pickupAddress || rowItem.pickupAddress || '',
+            deliveryAddress:
+              found.destinationHub || found.deliveryAddress || rowItem.deliveryAddress || '',
+            originalDeliveryAddress:
+              found.destinationHub || found.deliveryAddress || rowItem.deliveryAddress || '',
+            province: found.province || rowItem.province || '',
+            accompanyingDocs: found.accompanyingDocs || rowItem.accompanyingDocs || '',
+            notes: rowItem.notes || found.notes || '',
+            destinationHubId: found.destinationHubId || null,
+            destinationHub: found.destinationHubEntity || null,
+            hasPendingInboundTrip: Boolean(found.hasPendingInboundTrip),
+            pendingInboundTripCodes: found.pendingInboundTripCodes || [],
+            pendingInboundQuantity: found.pendingInboundQuantity || 0
           });
-          const res = await fetch(`/api/v1/warehouse/orders?${q.toString()}`, {
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {})
-            }
-          });
-          if (res.ok) {
-            const json = await res.json().catch(() => null);
-            const payload = json?.meta ? json : (json?.data ?? json);
-            const list: any[] = Array.isArray(payload?.data)
-              ? payload.data
-              : Array.isArray(payload)
-                ? payload
-                : [];
-            const found = list.find((it) => it.orderCode?.trim().toUpperCase() === code);
-            if (found) {
-              const availStock = availableOutboundStock(found);
-              const requestedQty = Number(rowItem.totalQuantity) || 0;
-              const exportQty =
-                requestedQty > 0 && requestedQty <= availStock ? requestedQty : availStock;
-              const remWeight = availableOutboundWeight(found, availStock);
-              const remVolume = availableOutboundVolume(found, availStock);
-              hydrated.push({
-                ...rowItem,
-                id: found.id,
-                status: found.status,
-                hubStatus: found.hubStatus,
-                orderCode: found.orderCode,
-                goodsDescription: found.goodsDescription || rowItem.goodsDescription || '',
-                totalQuantity: exportQty,
-                remainingQuantity: availStock,
-                quantityToExport: exportQty,
-                inboundQuantity: found.inboundQuantity,
-                outboundQuantity: found.outboundQuantity,
-                baseOrderQuantity: availStock,
-                baseOrderWeight: remWeight,
-                baseOrderVolume: remVolume,
-                totalWeight:
-                  Number(rowItem.totalWeight) > 0 && exportQty < availStock
-                    ? Number(rowItem.totalWeight)
-                    : exportQty >= availStock
-                      ? remWeight
-                      : proportionalMetric(remWeight, exportQty, availStock),
-                totalVolume:
-                  Number(rowItem.totalVolume) > 0 && exportQty < availStock
-                    ? Number(rowItem.totalVolume)
-                    : exportQty >= availStock
-                      ? remVolume
-                      : proportionalMetric(remVolume, exportQty, availStock),
-                pickupAddress:
-                  found.originHub || found.pickupAddress || rowItem.pickupAddress || '',
-                deliveryAddress:
-                  found.destinationHub || found.deliveryAddress || rowItem.deliveryAddress || '',
-                originalDeliveryAddress:
-                  found.destinationHub || found.deliveryAddress || rowItem.deliveryAddress || '',
-                province: found.province || rowItem.province || '',
-                accompanyingDocs: found.accompanyingDocs || rowItem.accompanyingDocs || '',
-                notes: rowItem.notes || found.notes || '',
-                destinationHubId: found.destinationHubId || null,
-                destinationHub: found.destinationHubEntity || null,
-                hasPendingInboundTrip: Boolean(found.hasPendingInboundTrip),
-                pendingInboundTripCodes: found.pendingInboundTripCodes || [],
-                pendingInboundQuantity: found.pendingInboundQuantity || 0
-              });
-              continue;
-            }
-          }
-        } catch {
-          // ignore lookup failure and keep original row so validation catches it
+          continue;
         }
         hydrated.push(rowItem);
       }
