@@ -1298,7 +1298,8 @@ function WarehouseInboundContent() {
                                     )}
                                   </div>
                                   {grp.isTransfer && <TripTransferBadge />}
-                                  {(isAdmin || (!user?.hubId && !(user?.hub as any)?.id)) &&
+                                  {!grp.isTransfer &&
+                                    (isAdmin || (!user?.hubId && !(user?.hub as any)?.id)) &&
                                     (grp.routeStopsSummary || grp.destinationHub) && (
                                       <div
                                         className='text-[9px] text-slate-500 dark:text-slate-400 truncate max-w-[130px] font-medium'

@@ -35,6 +35,9 @@ async function verifyTransferLabel(
 
   const transferRow = badge.locator('xpath=ancestor::tr');
   await expect(transferRow).toContainText('Trung chuyển');
+  if (route.endsWith('/inbound')) {
+    await expect(transferRow).not.toContainText('→');
+  }
   await transferRow.locator('td').nth(1).locator('button').first().click();
   await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible();
 
