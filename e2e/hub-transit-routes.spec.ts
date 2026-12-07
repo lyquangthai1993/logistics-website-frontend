@@ -120,13 +120,14 @@ test('Super Admin configuration API is reflected on the route management screen'
     ]);
     expect(dialogBox).toBeTruthy();
     expect(selectBox?.width).toBeGreaterThan(dialogBox!.width * 0.85);
-    await page.getByLabel('Số ngày vận chuyển').fill('3');
-    await page.getByRole('button', { name: 'Lưu cấu hình' }).click();
-    await expect(routeRow).toContainText('3 ngày');
+    await expect(dialog).toHaveCSS('opacity', '1');
     await page.screenshot({
       path: testInfo.outputPath('hub-transit-route-config-verified.png'),
       fullPage: true
     });
+    await page.getByLabel('Số ngày vận chuyển').fill('3');
+    await page.getByRole('button', { name: 'Lưu cấu hình' }).click();
+    await expect(routeRow).toContainText('3 ngày');
     await routeRow.getByRole('button', { name: 'Ngừng áp dụng' }).click();
     await expect(routeRow).toContainText('Ngừng áp dụng');
   } finally {
