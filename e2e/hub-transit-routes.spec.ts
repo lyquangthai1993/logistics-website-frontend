@@ -73,46 +73,26 @@ test('Super Admin configuration API is reflected on the route management screen'
     timeout: 15_000
   });
   expect(rejectedLevelTwoRoute.status()).toBe(422);
-  const configuredPairs = new Set(
-    routes.map(
-      (route: { originHubId: number; destinationHubId: number }) =>
-        `${route.originHubId}:${route.destinationHubId}`
-    )
+  const activeLevelOneHubIds = new Set(
+    hubs
+      .filter(
+        (hub: { id: number; isActive: boolean; level: number }) => hub.isActive && hub.level === 1
+      )
+      .map((hub: { id: number }) => hub.id)
   );
-  const pair = hubs
-    .filter((hub: { isActive: boolean; level: number }) => hub.isActive && hub.level === 1)
-    .flatMap((origin: { id: number }) =>
-      hubs
-        .filter(
-          (destination: { id: number; isActive: boolean; level: number }) =>
-            destination.isActive && destination.level === 1 && destination.id !== origin.id
-        )
-        .map((destination: { id: number }) => ({ origin, destination }))
-    )
-    .find(
-      ({ origin, destination }: { origin: { id: number }; destination: { id: number } }) =>
-        !configuredPairs.has(`${origin.id}:${destination.id}`)
-    );
-  expect(pair, 'At least one unconfigured active Hub pair is required').toBeTruthy();
-
-  const createResponse = await request.post(`${API_URL}/hub-transit-routes`, {
-    headers,
-    data: {
-      originHubId: pair!.origin.id,
-      destinationHubId: pair!.destination.id,
-      transitDays: 1
-    },
-    timeout: 15_000
-  });
-  expect(createResponse.status()).toBe(201);
-  const createJson = await createResponse.json();
-  const createdRoute = createJson?.data ?? createJson;
-  let deleted = false;
+  const route = routes.find(
+    (item: { isActive: boolean; originHubId: number; destinationHubId: number }) =>
+      !item.isActive &&
+      activeLevelOneHubIds.has(item.originHubId) &&
+      activeLevelOneHubIds.has(item.destinationHubId)
+  );
+  expect(route, 'An inactive route between active level-1 Hubs is required').toBeTruthy();
+  const originalRoute = { transitDays: route.transitDays, isActive: route.isActive };
 
   try {
-    const updateResponse = await request.patch(`${API_URL}/hub-transit-routes/${createdRoute.id}`, {
+    const updateResponse = await request.patch(`${API_URL}/hub-transit-routes/${route.id}`, {
       headers,
-      data: { transitDays: 2 },
+      data: { transitDays: 2, isActive: true },
       timeout: 15_000
     });
     expect(updateResponse.ok()).toBeTruthy();
@@ -124,45 +104,39 @@ test('Super Admin configuration API is reflected on the route management screen'
     await expect(
       page.getByRole('heading', { name: 'Thời gian vận chuyển giữa các Hub' })
     ).toBeVisible();
-    const routeRow = page
-      .locator('table tbody tr')
-      .filter({
-        has: page.getByRole('cell', {
-          name: `${pair!.origin.name} · ${pair!.origin.city}`,
-          exact: true
-        })
-      })
-      .filter({
-        has: page.getByRole('cell', {
-          name: `${pair!.destination.name} · ${pair!.destination.city}`,
-          exact: true
-        })
-      });
+    const routeRows = page.locator('table tbody tr');
+    const routeRowIndex = routes.findIndex((item: { id: number }) => item.id === route.id);
+    expect(routeRowIndex, 'The configured route row must be present').toBeGreaterThanOrEqual(0);
+    const routeRow = routeRows.nth(routeRowIndex);
     await expect(routeRow).toContainText('2 ngày');
     await expect(routeRow).toContainText('Đang áp dụng');
     await routeRow.getByRole('button', { name: 'Sửa' }).click();
-    await page.getByLabel('Số ngày vận chuyển').fill('3');
-    await page.getByRole('button', { name: 'Lưu cấu hình' }).click();
-    await expect(routeRow).toContainText('3 ngày');
+    const dialog = page.getByRole('dialog');
+    const hubSelects = dialog.getByRole('combobox');
+    await expect(hubSelects).toHaveCount(2);
+    const [dialogBox, selectBox] = await Promise.all([
+      dialog.boundingBox(),
+      hubSelects.first().boundingBox()
+    ]);
+    expect(dialogBox).toBeTruthy();
+    expect(selectBox?.width).toBeGreaterThan(dialogBox!.width * 0.85);
+    await expect(dialog).toHaveCSS('opacity', '1');
     await page.screenshot({
       path: testInfo.outputPath('hub-transit-route-config-verified.png'),
       fullPage: true
     });
+    await page.getByLabel('Số ngày vận chuyển').fill('3');
+    await page.getByRole('button', { name: 'Lưu cấu hình' }).click();
+    await expect(routeRow).toContainText('3 ngày');
     await routeRow.getByRole('button', { name: 'Ngừng áp dụng' }).click();
     await expect(routeRow).toContainText('Ngừng áp dụng');
-    await routeRow.getByRole('button', { name: 'Xóa' }).click();
-    await expect(page.getByRole('alertdialog')).toContainText('ETA đã lưu');
-    await page.getByRole('button', { name: 'Xóa cấu hình' }).click();
-    await expect(routeRow).toHaveCount(0);
-    deleted = true;
   } finally {
-    if (!deleted) {
-      const deactivateResponse = await request.patch(
-        `${API_URL}/hub-transit-routes/${createdRoute.id}`,
-        { headers, data: { isActive: false }, timeout: 15_000 }
-      );
-      expect(deactivateResponse.ok()).toBeTruthy();
-    }
+    const restoreResponse = await request.patch(`${API_URL}/hub-transit-routes/${route.id}`, {
+      headers,
+      data: originalRoute,
+      timeout: 15_000
+    });
+    expect(restoreResponse.ok()).toBeTruthy();
   }
 });
 

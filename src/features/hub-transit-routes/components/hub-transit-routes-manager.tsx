@@ -285,7 +285,10 @@ export function HubTransitRoutesManager() {
       </AlertDialog>
 
       <Dialog open={isOpen} onOpenChange={(open) => (open ? setIsOpen(true) : closeDialog())}>
-        <DialogContent className='sm:max-w-xl p-0'>
+        <DialogContent
+          className='sm:max-w-xl p-0'
+          overlayClassName='bg-black/30 supports-backdrop-filter:backdrop-blur-none'
+        >
           <DialogHeader className='border-b px-3 py-2'>
             <DialogTitle className='flex items-center gap-1.5 text-sm'>
               <IconRoute className='h-4 w-4 text-blue-600' />
@@ -301,7 +304,7 @@ export function HubTransitRoutesManager() {
                   setForm((current) => ({ ...current, originHubId: value ?? '' }))
                 }
               >
-                <SelectTrigger className='h-8 text-xs'>
+                <SelectTrigger className='h-8 w-full text-xs'>
                   <SelectValue placeholder='Chọn Hub xuất phát' />
                 </SelectTrigger>
                 <SelectContent>
@@ -323,7 +326,7 @@ export function HubTransitRoutesManager() {
                   setForm((current) => ({ ...current, destinationHubId: value ?? '' }))
                 }
               >
-                <SelectTrigger className='h-8 text-xs'>
+                <SelectTrigger className='h-8 w-full text-xs'>
                   <SelectValue placeholder='Chọn Hub nhận' />
                 </SelectTrigger>
                 <SelectContent>
