@@ -301,7 +301,7 @@ export function HubTransitRoutesManager() {
                   setForm((current) => ({ ...current, originHubId: value ?? '' }))
                 }
               >
-                <SelectTrigger className='h-8 text-xs'>
+                <SelectTrigger className='h-8 w-full text-xs'>
                   <SelectValue placeholder='Chọn Hub xuất phát' />
                 </SelectTrigger>
                 <SelectContent>
@@ -323,7 +323,7 @@ export function HubTransitRoutesManager() {
                   setForm((current) => ({ ...current, destinationHubId: value ?? '' }))
                 }
               >
-                <SelectTrigger className='h-8 text-xs'>
+                <SelectTrigger className='h-8 w-full text-xs'>
                   <SelectValue placeholder='Chọn Hub nhận' />
                 </SelectTrigger>
                 <SelectContent>

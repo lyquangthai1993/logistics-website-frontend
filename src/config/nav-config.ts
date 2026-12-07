@@ -138,7 +138,7 @@ export const navGroups: NavGroup[] = [
       {
         title: 'Thời gian vận chuyển giữa các Hub',
         url: '/dashboard/admin/hub-transit-routes',
-        icon: 'trips',
+        icon: 'clock',
         shortcut: ['h', 't'],
         isActive: false,
         items: [],
