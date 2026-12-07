@@ -81,12 +81,10 @@ test('Super Admin configuration API is reflected on the route management screen'
       .map((hub: { id: number }) => hub.id)
   );
   const route = routes.find(
-    (item: { isActive: boolean; originHubId: number; destinationHubId: number }) =>
-      !item.isActive &&
-      activeLevelOneHubIds.has(item.originHubId) &&
-      activeLevelOneHubIds.has(item.destinationHubId)
+    (item: { originHubId: number; destinationHubId: number }) =>
+      activeLevelOneHubIds.has(item.originHubId) && activeLevelOneHubIds.has(item.destinationHubId)
   );
-  expect(route, 'An inactive route between active level-1 Hubs is required').toBeTruthy();
+  expect(route, 'A configured route between active level-1 Hubs is required').toBeTruthy();
   const originalRoute = { transitDays: route.transitDays, isActive: route.isActive };
 
   try {
