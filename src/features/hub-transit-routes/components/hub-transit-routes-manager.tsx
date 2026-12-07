@@ -361,7 +361,7 @@ export function HubTransitRoutesManager() {
               </p>
             </div>
           </div>
-          <DialogFooter className='sticky bottom-0 border-t bg-background p-2'>
+          <DialogFooter className='mx-0 mb-0 sticky bottom-0 border-t bg-background p-2'>
             <Button variant='outline' size='sm' className='h-8 text-xs' onClick={closeDialog}>
               Đóng
             </Button>
