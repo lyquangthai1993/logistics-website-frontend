@@ -111,13 +111,20 @@ test('Super Admin configuration API is reflected on the route management screen'
     await routeRow.getByRole('button', { name: 'Sửa' }).click();
     const dialog = page.getByRole('dialog');
     const hubSelects = dialog.getByRole('combobox');
+    const footer = dialog.locator('[data-slot="dialog-footer"]');
     await expect(hubSelects).toHaveCount(2);
-    const [dialogBox, selectBox] = await Promise.all([
+    const [dialogBox, selectBox, footerBox] = await Promise.all([
       dialog.boundingBox(),
-      hubSelects.first().boundingBox()
+      hubSelects.first().boundingBox(),
+      footer.boundingBox()
     ]);
     expect(dialogBox).toBeTruthy();
     expect(selectBox?.width).toBeGreaterThan(dialogBox!.width * 0.85);
+    expect(footerBox).toBeTruthy();
+    expect(footerBox!.x).toBeGreaterThanOrEqual(dialogBox!.x - 1);
+    expect(footerBox!.x + footerBox!.width).toBeLessThanOrEqual(
+      dialogBox!.x + dialogBox!.width + 1
+    );
     await expect(dialog).toHaveCSS('opacity', '1');
     await page.screenshot({
       path: testInfo.outputPath('hub-transit-route-config-verified.png'),
