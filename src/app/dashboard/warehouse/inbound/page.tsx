@@ -75,6 +75,7 @@ import {
   TripStopStatusBadge,
   toTripStopStatus
 } from '@/features/warehouse/components/trip-stop-status-badge';
+import { TripTransferBadge } from '@/features/warehouse/components/trip-transfer-badge';
 import { formatWeight, formatVolume } from '@/lib/format';
 
 function WarehouseInboundContent() {
@@ -1296,7 +1297,9 @@ function WarehouseInboundContent() {
                                       </button>
                                     )}
                                   </div>
-                                  {(isAdmin || (!user?.hubId && !(user?.hub as any)?.id)) &&
+                                  {grp.isTransfer && <TripTransferBadge />}
+                                  {!grp.isTransfer &&
+                                    (isAdmin || (!user?.hubId && !(user?.hub as any)?.id)) &&
                                     (grp.routeStopsSummary || grp.destinationHub) && (
                                       <div
                                         className='text-[9px] text-slate-500 dark:text-slate-400 truncate max-w-[130px] font-medium'
@@ -1473,6 +1476,7 @@ function WarehouseInboundContent() {
                               <span className='font-mono font-bold text-xs text-indigo-600 dark:text-indigo-400'>
                                 {grp.tripCode}
                               </span>
+                              {grp.isTransfer && <TripTransferBadge />}
                               {grp.orders.length > 1 && (
                                 <Badge
                                   variant='outline'
