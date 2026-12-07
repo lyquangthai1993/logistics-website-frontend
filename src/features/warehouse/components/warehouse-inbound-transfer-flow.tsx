@@ -275,18 +275,11 @@ export function WarehouseInboundTransferFlow({
 
       if (onOpenReceipt) {
         const totalQty = selectedLines.reduce(
-          (sum, l) =>
-            sum + (Number(tally[l.id]?.actualQuantity) || expectedForLine(l)),
+          (sum, l) => sum + (Number(tally[l.id]?.actualQuantity) || expectedForLine(l)),
           0
         );
-        const totalWt = selectedLines.reduce(
-          (sum, l) => sum + (Number(l.totalWeight) || 0),
-          0
-        );
-        const totalVol = selectedLines.reduce(
-          (sum, l) => sum + (Number(l.totalVolume) || 0),
-          0
-        );
+        const totalWt = selectedLines.reduce((sum, l) => sum + (Number(l.totalWeight) || 0), 0);
+        const totalVol = selectedLines.reduce((sum, l) => sum + (Number(l.totalVolume) || 0), 0);
         const descs = Array.from(
           new Set(selectedLines.map((l) => l.goodsDescription).filter(Boolean))
         );
@@ -316,19 +309,14 @@ export function WarehouseInboundTransferFlow({
 
         const receiptData: InboundReceiptData = {
           tripCode: manifest.tripCode,
-          orderCode:
-            invoiceCode || selectedLines[0]?.orderCode || manifest.tripCode,
+          orderCode: invoiceCode || selectedLines[0]?.orderCode || manifest.tripCode,
           goodsDescription: goodsDesc || 'Hàng luân chuyển',
           totalQuantity: totalQty,
           inboundQuantity: totalQty,
           totalWeight: totalWt,
           totalVolume: totalVol,
           licensePlate: licensePlate.toUpperCase(),
-          driverName: (
-            manifest.driverName ||
-            selectedTrip.driverName ||
-            ''
-          ).trim(),
+          driverName: (manifest.driverName || selectedTrip.driverName || '').trim(),
           originHub: originHubName,
           destinationHub: user?.hub?.name || selectedTrip.destinationHub || '',
           createdAt: new Date(),
@@ -460,8 +448,8 @@ export function WarehouseInboundTransferFlow({
                   Chưa chọn chuyến xe luân chuyển
                 </h3>
                 <p className='text-xs text-slate-500 mt-1 leading-relaxed'>
-                  Chọn chuyến xe liên Hub đang đến {currentHubName} để mở bảng kê và kiểm đếm
-                  các dòng hàng dỡ xuống tại kho.
+                  Chọn chuyến xe liên Hub đang đến {currentHubName} để mở bảng kê và kiểm đếm các
+                  dòng hàng dỡ xuống tại kho.
                 </p>
               </div>
               <Button
@@ -512,25 +500,27 @@ export function WarehouseInboundTransferFlow({
               </div>
 
               {/* Lộ trình các điểm dừng */}
-              {manifest && manifest.stops.length > 0 && (
+              {manifest && manifest.stops.some((s) => s.hubLevel === 1) && (
                 <div className='flex flex-wrap items-center gap-1 text-[10px]'>
                   <span className='font-bold text-slate-500'>Lộ trình:</span>
-                  {manifest.stops.map((s, idx) => (
-                    <React.Fragment key={`${s.hubId}-${s.stopSequence}`}>
-                      {idx > 0 && <IconArrowRight className='h-3 w-3 text-slate-300' />}
-                      <span
-                        className={cn(
-                          'px-1.5 py-0.5 rounded border font-semibold',
-                          s.hubId === manifest.currentHubId
-                            ? 'border-blue-400 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
-                            : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
-                        )}
-                      >
-                        {s.hubName}
-                      </span>
-                      <TripStopStatusBadge status={s.status} />
-                    </React.Fragment>
-                  ))}
+                  {manifest.stops
+                    .filter((s) => s.hubLevel === 1)
+                    .map((s, idx) => (
+                      <React.Fragment key={`${s.hubId}-${s.stopSequence}`}>
+                        {idx > 0 && <IconArrowRight className='h-3 w-3 text-slate-300' />}
+                        <span
+                          className={cn(
+                            'px-1.5 py-0.5 rounded border font-semibold',
+                            s.hubId === manifest.currentHubId
+                              ? 'border-blue-400 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                              : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+                          )}
+                        >
+                          {s.hubName}
+                        </span>
+                        <TripStopStatusBadge status={s.status} />
+                      </React.Fragment>
+                    ))}
                 </div>
               )}
 
@@ -547,7 +537,8 @@ export function WarehouseInboundTransferFlow({
                 <>
                   {!manifest.currentHubId && (
                     <div className='p-1.5 text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded'>
-                      Tài khoản chưa được gán kho làm việc nên chỉ xem được bảng kê, không thể nhập kho.
+                      Tài khoản chưa được gán kho làm việc nên chỉ xem được bảng kê, không thể nhập
+                      kho.
                     </div>
                   )}
                   {manifest.currentHubId && isReadOnly && (
@@ -737,7 +728,8 @@ export function WarehouseInboundTransferFlow({
                                   Đơn chờ dỡ tại kho
                                 </span>
                                 <span className='text-xs font-semibold text-slate-700 dark:text-slate-200'>
-                                  {remaining} / {total} đơn &bull; {formatWeight(trip.totalWeight ?? 0)} kg
+                                  {remaining} / {total} đơn &bull;{' '}
+                                  {formatWeight(trip.totalWeight ?? 0)} kg
                                 </span>
                               </div>
                             </div>

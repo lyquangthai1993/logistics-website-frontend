@@ -9,6 +9,7 @@ export type TripStopType = 'ORIGIN' | 'TRANSIT' | 'DESTINATION';
 export interface TripStop {
   hubId: number;
   hubName: string;
+  hubLevel: number;
   stopSequence: number;
   stopType: TripStopType;
   status: TripStopStatus;
@@ -102,20 +103,20 @@ export const tripManifestKeys = {
   detail: (tripCode: string, hubId?: number) =>
     hubId != null
       ? ([...tripManifestKeys.all, tripCode, hubId] as const)
-      : ([...tripManifestKeys.all, tripCode] as const),
+      : ([...tripManifestKeys.all, tripCode] as const)
 };
 
 export function useTripManifestQuery(
   tripCode: string | null | undefined,
   enabled = true,
-  hubId?: number,
+  hubId?: number
 ) {
   return useQuery({
     queryKey: tripManifestKeys.detail(tripCode ?? '', hubId),
     queryFn: () => getTripManifest(tripCode as string, hubId),
     enabled: enabled && isManifestTripCode(tripCode),
     staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
+    gcTime: 5 * 60 * 1000
   });
 }
 
@@ -148,7 +149,7 @@ export function useAvailableOutboundOrdersQuery(
     queryFn: () => getAvailableOutboundOrders(tripCode as string, hubId),
     enabled: enabled && isManifestTripCode(tripCode),
     staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
+    gcTime: 5 * 60 * 1000
   });
 }
 
@@ -205,14 +206,10 @@ export interface RollbackTripPayload {
   reason?: string;
 }
 
-export async function rollbackTrip(
-  tripCode: string,
-  payload?: RollbackTripPayload
-) {
+export async function rollbackTrip(tripCode: string, payload?: RollbackTripPayload) {
   const res = await apiClient.post<ApiResponse<any>>(
     `/api/v1/warehouse/trips/${encodeURIComponent(tripCode)}/rollback`,
     payload ?? {}
   );
   return res.data.data;
 }
-
