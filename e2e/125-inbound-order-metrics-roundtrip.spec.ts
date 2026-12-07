@@ -106,6 +106,12 @@ test('nhập mới 1 kiện: bảo toàn kiện, kg, m³ qua API, danh sách và
   expect(Number(listedOrder.effectiveHubStock)).toBe(0);
   expect(Number(listedOrder.totalWeight)).toBe(210);
   expect(Number(listedOrder.totalVolume)).toBe(2);
+  await page.screenshot({
+    path:
+      process.env.E2E_LIST_EVIDENCE_PATH ??
+      testInfo.outputPath('warehouse-orders-list-metrics.png'),
+    fullPage: true
+  });
 
   const transactionResponse = await request.get(
     `${API_BASE}/warehouse/orders/${encodeURIComponent(orderCode)}/transactions`,
