@@ -30,11 +30,9 @@ export function UsersTable() {
 
   const { data } = useSuspenseQuery(usersQueryOptions(filters));
 
-  const pageCount = data.total_users
-    ? Math.ceil(data.total_users / params.perPage)
-    : data.hasNextPage
-      ? params.page + 1
-      : params.page;
+  // The users API exposes hasNextPage, not a total count. Treat a full
+  // current page with a next page as a lower bound for TanStack pagination.
+  const pageCount = data.hasNextPage ? params.page + 1 : params.page;
 
   const usersList = data.data ?? data.users ?? [];
 
