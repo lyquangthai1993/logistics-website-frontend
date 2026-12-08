@@ -242,6 +242,9 @@ test('HCM: tab Mới hoàn toàn tạo hàng rồi xuất nhiều dòng tới H�
     if (adminToken && outboundTrip && outboundConfirmed) {
       const rollback = await fetch(`${API}/warehouse/trips/${encodeURIComponent(outboundTrip)}/rollback`, { method: 'POST', headers: { Authorization: `Bearer ${cleanupToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: 'Dọn dữ liệu E2E Mới hoàn toàn giao hai Hub' }), signal: AbortSignal.timeout(15_000) });
       if (!rollback.ok) cleanupErrors.push(`rollback outbound ${outboundTrip}: ${rollback.status}`);
+    } else if (adminToken && outboundTrip) {
+      const removeDraft = await fetch(`${API}/warehouse/outbound/drafts/${encodeURIComponent(outboundTrip)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${cleanupToken}` }, signal: AbortSignal.timeout(15_000) });
+      if (!removeDraft.ok) cleanupErrors.push(`delete outbound draft ${outboundTrip}: ${removeDraft.status}`);
     }
     if (adminToken && intakeTrip && intakeConfirmed) {
       const rollback = await fetch(`${API}/warehouse/trips/${encodeURIComponent(intakeTrip)}/rollback`, { method: 'POST', headers: { Authorization: `Bearer ${cleanupToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: 'Dọn dữ liệu E2E Mới hoàn toàn giao hai Hub' }), signal: AbortSignal.timeout(15_000) });
