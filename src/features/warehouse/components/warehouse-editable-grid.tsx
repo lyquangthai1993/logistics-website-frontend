@@ -104,6 +104,7 @@ export interface WarehouseRowItem {
   pendingInboundTripCodes?: string[];
   pendingInboundQuantity?: number;
   isReceivedInTrip?: boolean;
+  expectedQuantity?: number;
 }
 
 declare module '@tanstack/react-table' {
@@ -2296,8 +2297,7 @@ export function WarehouseEditableGrid({
                 : exportQty >= availStock
                   ? remVolume
                   : proportionalMetric(remVolume, exportQty, availStock),
-            pickupAddress:
-              found.originHub || found.pickupAddress || rowItem.pickupAddress || '',
+            pickupAddress: found.originHub || found.pickupAddress || rowItem.pickupAddress || '',
             deliveryAddress:
               found.destinationHub || found.deliveryAddress || rowItem.deliveryAddress || '',
             originalDeliveryAddress:
