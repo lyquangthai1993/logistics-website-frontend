@@ -240,7 +240,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     await capture('03-luoi-kiem-dem-hang-ve-hub.png');
     await page.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
     const appendDialog = page.getByRole('dialog');
-    await expect(appendDialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
+    await expect(appendDialog.getByText(/Thêm hàng bốc dọc đường vào phiếu nhập/)).toBeVisible();
     await capture('04-form-boc-hang-doc-duong.png');
     await appendDialog
       .getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
@@ -249,6 +249,8 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     await appendDialog.getByPlaceholder('VD: Thùng linh kiện, Bạt cuộn...').fill('Sữa');
     const numberInputs = appendDialog.locator('input[type="number"]');
     await numberInputs.nth(0).fill('2');
+    await appendDialog.getByRole('button', { name: 'Khác' }).click();
+    await capture('04b-chi-tiet-hang-boc-doc-duong.png');
     await numberInputs.nth(1).fill('3');
     await numberInputs.nth(2).fill('0.2');
     await appendDialog.getByPlaceholder('VD: Đà Nẵng, Khánh Hòa...').fill('Hưng Yên');
@@ -1319,7 +1321,7 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         const roadsideCode = `E2E-169-ROAD-ADD-${unique}-${tripIndex + 1}-${destinationPlan.key.toUpperCase()}`;
         await activePage.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
         const dialog = activePage.getByRole('dialog');
-        await expect(dialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
+        await expect(dialog.getByText(/Thêm hàng bốc dọc đường vào phiếu nhập/)).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'roadside-form-open');
         await dialog.getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
           .fill(`Điểm dọc đường E2E ${origin.name} đến ${destination.name}`);
@@ -1601,7 +1603,7 @@ test('Xe Bo Phú Yên chỉ thấy chuyến dự kiến sau khi HCM xuất và �
     await roadPickupButton.click();
 
     const appendDialog = page.getByRole('dialog');
-    await expect(appendDialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
+    await expect(appendDialog.getByText(/Thêm hàng bốc dọc đường vào phiếu nhập/)).toBeVisible();
     await capture('11-form-boc-doc-duong-phu-yen.png');
     await appendDialog
       .getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')

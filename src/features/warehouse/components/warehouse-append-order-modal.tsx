@@ -197,44 +197,75 @@ export function WarehouseAppendOrderModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className='w-[96vw] sm:max-w-7xl max-h-[85vh] overflow-y-auto p-2'>
-        <DialogHeader className='p-1 border-b border-slate-100 dark:border-slate-800 pb-1.5'>
-          <DialogTitle className='text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5'>
-            <IconMapPin className='h-4 w-4 text-amber-600' />
+      <DialogContent
+        overlayClassName='z-[60] bg-black/25 backdrop-blur-[1px] dark:bg-black/40'
+        className='z-[61] w-[96vw] sm:max-w-7xl max-h-[85vh] overflow-y-auto gap-2 rounded-xl border border-slate-300 border-t-2 border-t-[#0F3D62] bg-white p-2 shadow-lg ring-1 ring-[#0F3D62]/15 dark:border-slate-700 dark:border-t-blue-400 dark:bg-slate-950 dark:ring-blue-400/20'
+      >
+        <DialogHeader className='gap-0.5 border-b border-slate-200 px-1 pb-1.5 pt-0.5 dark:border-slate-800'>
+          <DialogTitle className='flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white'>
+            <IconMapPin className='h-4 w-4 shrink-0 text-amber-600' />
             <span>Thêm hàng bốc dọc đường vào phiếu nhập {currentHubName}</span>
           </DialogTitle>
-          <div className='flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 mt-0.5'>
+          <div className='flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400'>
+            <span>
+              Chuyến:{' '}
+              <strong className='font-mono font-bold text-[#0F3D62] dark:text-blue-300'>
+                {tripCode}
+              </strong>
+            </span>
+            <span aria-hidden='true'>•</span>
             <span>
               Xe: <strong className='text-slate-700 dark:text-slate-300'>{licensePlate}</strong>
             </span>
             <span aria-hidden='true'>•</span>
             <span>
-              Chuyến: <strong className='font-mono text-blue-600 font-bold'>{tripCode}</strong>
-            </span>
-            <span aria-hidden='true'>•</span>
-            <span>
               Kho nhận:{' '}
-              <strong className='text-emerald-700 dark:text-emerald-400'>{currentHubName}</strong>
+              <strong className='text-emerald-700 dark:text-emerald-400'>
+                {currentHubName}
+              </strong>
             </span>
           </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className='space-y-2 text-xs'>
+        <form onSubmit={handleSubmit} className='space-y-1.5 text-xs'>
           {disabled && (
-            <div className='p-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded text-amber-800 dark:text-amber-200 text-xs'>
+            <div className='rounded border border-amber-300 bg-amber-50 p-1.5 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'>
               Chuyến xe đã được xử lý tại kho này. Không thể thêm hàng.
             </div>
           )}
 
-          <div className='flex flex-wrap items-center gap-1.5 rounded border border-blue-100 bg-blue-50/60 px-2 py-1.5 text-[10px] dark:border-blue-900 dark:bg-blue-950/20'>
-            <span className='font-semibold text-slate-600 dark:text-slate-300'>Điểm bốc hàng</span>
-            <span className='font-mono font-bold text-slate-800 dark:text-slate-100'>
-              Nhập điểm lấy trên từng dòng
-            </span>
-            <IconArrowRight className='h-3 w-3 text-blue-600' />
-            <span className='font-bold text-emerald-700 dark:text-emerald-300'>
-              {currentHubName}
-            </span>
+          <div className='flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-100 bg-blue-50/60 px-2 py-1.5 dark:border-blue-900 dark:bg-blue-950/20'>
+            <div className='flex flex-wrap items-center gap-1.5 text-[10px] text-slate-600 dark:text-slate-300'>
+              <span className='font-semibold'>Điểm bốc hàng</span>
+              <span className='font-mono font-bold text-slate-800 dark:text-slate-100'>
+                Nhập điểm lấy trên từng dòng
+              </span>
+              <IconArrowRight className='h-3 w-3 text-blue-600' />
+              <span className='font-bold text-emerald-700 dark:text-emerald-300'>
+                {currentHubName}
+              </span>
+            </div>
+          </div>
+
+          <div className='flex items-center justify-between gap-2'>
+            <div>
+              <h3 className='text-xs font-bold text-slate-800 dark:text-slate-100'>
+                Danh sách hàng bốc thêm
+              </h3>
+              <p className='text-[10px] text-slate-500'>
+                Mỗi hàng là một vận đơn; các dòng đã ghi nhận sẽ được giữ nguyên.
+              </p>
+            </div>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={addRow}
+              disabled={disabled || isSubmitting}
+              className='h-7 shrink-0 px-2 text-[10px] font-bold text-blue-700 dark:text-blue-300'
+            >
+              <IconPlus className='mr-1 h-3 w-3' /> Thêm dòng hàng
+            </Button>
           </div>
 
           <div className='flex items-center justify-between gap-2'>
@@ -259,19 +290,17 @@ export function WarehouseAppendOrderModal({
           </div>
 
           <div className='max-h-[55vh] overflow-auto rounded-md border border-slate-200 dark:border-slate-700'>
-            <table className='w-full min-w-295 border-collapse text-left text-[10px]'>
+            <table className='w-full min-w-205 border-collapse text-left text-[10px]'>
               <thead className='sticky top-0 z-10 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'>
                 <tr>
                   <th className='w-9 border-b px-1.5 py-1 text-center'>STT</th>
-                  <th className='min-w-[185px] border-b px-1.5 py-1'>ĐIỂM BỐC *</th>
-                  <th className='min-w-[155px] border-b px-1.5 py-1'>MÃ VẬN ĐƠN</th>
-                  <th className='min-w-42.5 border-b px-1.5 py-1'>TÊN MẶT HÀNG *</th>
+                  <th className='min-w-[180px] border-b px-1.5 py-1'>ĐIỂM BỐC *</th>
+                  <th className='min-w-[175px] border-b px-1.5 py-1'>MÃ VẬN ĐƠN</th>
+                  <th className='min-w-[180px] border-b px-1.5 py-1'>TÊN MẶT HÀNG *</th>
                   <th className='w-20 border-b px-1.5 py-1 text-right'>KIỆN *</th>
-                  <th className='w-24 border-b px-1.5 py-1 text-right'>KG</th>
-                  <th className='w-24 border-b px-1.5 py-1 text-right'>M³</th>
-                  <th className='min-w-[145px] border-b px-1.5 py-1'>TỈNH / THÀNH PHỐ</th>
-                  <th className='w-28 border-b px-1.5 py-1 text-center'>THÔNG TIN KHÁC</th>
-                  <th className='w-12 border-b px-1.5 py-1 text-center'>XÓA</th>
+                  <th className='min-w-[160px] border-b px-1.5 py-1'>TỈNH / THÀNH PHỐ</th>
+                  <th className='w-24 border-b px-1.5 py-1 text-center'>CHI TIẾT</th>
+                  <th className='w-16 border-b px-1.5 py-1 text-center'>XÓA</th>
                 </tr>
               </thead>
               <tbody>
@@ -333,39 +362,13 @@ export function WarehouseAppendOrderModal({
                           />
                         </td>
                         <td className='px-1 py-1'>
-                          <Input
-                            type='number'
-                            min={0}
-                            step='any'
-                            value={row.totalWeight}
-                            onChange={(event) =>
-                              updateRow(row.rowId, { totalWeight: event.target.value })
-                            }
-                            className='h-7 text-right font-mono text-[10px]'
-                            disabled={disabled || isSubmitting || rowSubmitted}
-                          />
-                        </td>
-                        <td className='px-1 py-1'>
-                          <Input
-                            type='number'
-                            min={0}
-                            step='any'
-                            value={row.totalVolume}
-                            onChange={(event) =>
-                              updateRow(row.rowId, { totalVolume: event.target.value })
-                            }
-                            className='h-7 text-right font-mono text-[10px]'
-                            disabled={disabled || isSubmitting || rowSubmitted}
-                          />
-                        </td>
-                        <td className='px-1 py-1'>
                           <ProvinceAutocomplete
                             value={row.province}
                             onChange={(value) => updateRow(row.rowId, { province: value })}
                             references={provinceReferences}
                             placeholder='VD: Đà Nẵng, Khánh Hòa...'
                             className='h-7 text-[10px]'
-                            disabled={disabled || isSubmitting || rowSubmitted}
+                            disabled={disabled || isSubmitting}
                           />
                         </td>
                         <td className='px-1 py-1 text-center'>
@@ -409,9 +412,37 @@ export function WarehouseAppendOrderModal({
                       </tr>
                       {detailsOpen && (
                         <tr className='border-b border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/60'>
-                          <td colSpan={10} className='px-2 py-1.5'>
-                            <div className='grid grid-cols-1 gap-1.5 md:grid-cols-3'>
-                              <label className='text-[10px] font-semibold text-slate-600 dark:text-slate-400'>
+                          <td colSpan={8} className='px-2 py-1.5'>
+                            <div className='grid grid-cols-2 gap-1.5 md:grid-cols-12'>
+                              <label className='col-span-1 text-[10px] font-semibold text-slate-600 md:col-span-2 dark:text-slate-400'>
+                                Khối lượng (kg)
+                                <Input
+                                  type='number'
+                                  min={0}
+                                  step='any'
+                                  value={row.totalWeight}
+                                  onChange={(event) =>
+                                    updateRow(row.rowId, { totalWeight: event.target.value })
+                                  }
+                                  className='mt-0.5 h-7 text-right font-mono text-[10px]'
+                                  disabled={disabled || isSubmitting || rowSubmitted}
+                                />
+                              </label>
+                              <label className='col-span-1 text-[10px] font-semibold text-slate-600 md:col-span-2 dark:text-slate-400'>
+                                Thể tích (m³)
+                                <Input
+                                  type='number'
+                                  min={0}
+                                  step='any'
+                                  value={row.totalVolume}
+                                  onChange={(event) =>
+                                    updateRow(row.rowId, { totalVolume: event.target.value })
+                                  }
+                                  className='mt-0.5 h-7 text-right font-mono text-[10px]'
+                                  disabled={disabled || isSubmitting || rowSubmitted}
+                                />
+                              </label>
+                              <label className='col-span-2 text-[10px] font-semibold text-slate-600 md:col-span-3 dark:text-slate-400'>
                                 Địa chỉ giao chặng sau
                                 <Input
                                   value={row.deliveryAddress}
@@ -423,7 +454,7 @@ export function WarehouseAppendOrderModal({
                                   disabled={disabled || isSubmitting || rowSubmitted}
                                 />
                               </label>
-                              <label className='text-[10px] font-semibold text-slate-600 dark:text-slate-400'>
+                              <label className='col-span-2 text-[10px] font-semibold text-slate-600 md:col-span-2 dark:text-slate-400'>
                                 Chứng từ đi kèm
                                 <Input
                                   value={row.accompanyingDocs}
@@ -435,7 +466,7 @@ export function WarehouseAppendOrderModal({
                                   disabled={disabled || isSubmitting || rowSubmitted}
                                 />
                               </label>
-                              <label className='text-[10px] font-semibold text-slate-600 dark:text-slate-400'>
+                              <label className='col-span-2 text-[10px] font-semibold text-slate-600 md:col-span-3 dark:text-slate-400'>
                                 Ghi chú dỡ hàng
                                 <Input
                                   value={row.notes}
