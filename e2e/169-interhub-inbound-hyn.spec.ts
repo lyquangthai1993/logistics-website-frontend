@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
   clearSession,
   loginAs,
@@ -1087,11 +1087,14 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
 }) => {
   test.setTimeout(600_000);
   type HubKey = 'hcm' | 'hyn' | 'dad';
+  const stopPages: Partial<Record<HubKey, Page>> = {};
+  const extraContexts: BrowserContext[] = [];
+  let activePage: Page = page;
   const captureStopStep = async (tripNumber: number, hub: HubKey, step: string) => {
     const evidenceDir = process.env.E2E_EVIDENCE_DIR;
     if (!evidenceDir) return;
     await mkdir(evidenceDir, { recursive: true });
-    await page.screenshot({
+    await activePage.screenshot({
       path: path.join(evidenceDir, `trip-${tripNumber}-${hub}-${step}.png`),
       fullPage: true,
       animations: 'disabled'
@@ -1266,31 +1269,45 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         expect(expectedRows).toHaveLength(1);
         expect(expectedRows[0].tripCode).toBe(tripCode);
 
-        await clearSession(page);
-        await loginAs(page, destination.user, FRONTEND_URL);
-        await captureStopStep(tripIndex + 1, destinationPlan.key, 'login');
-        await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, { waitUntil: 'domcontentloaded' });
-        await expect(page.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
+        let stopPage = stopPages[destinationPlan.key];
+        if (!stopPage) {
+          if (Object.keys(stopPages).length === 0) {
+            stopPage = page;
+          } else {
+            const browser = page.context().browser();
+            if (!browser) throw new Error('Playwright browser context is unavailable');
+            const context = await browser.newContext();
+            extraContexts.push(context);
+            stopPage = await context.newPage();
+          }
+          await loginAs(stopPage, destination.user, FRONTEND_URL);
+          stopPages[destinationPlan.key] = stopPage;
+          activePage = stopPage;
+          await captureStopStep(tripIndex + 1, destinationPlan.key, 'login');
+        }
+        activePage = stopPage;
+        await activePage.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, { waitUntil: 'domcontentloaded' });
+        await expect(activePage.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'inbound-home');
-        await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
-        await expect(page.getByRole('button', { name: /Luân chuyển nội bộ/ })).toBeVisible();
+        await activePage.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+        await expect(activePage.getByRole('button', { name: /Luân chuyển nội bộ/ })).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'create-inbound');
-        await page.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
-        const search = page.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
+        await activePage.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
+        const search = activePage.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
         await expect(search).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'transfer-list');
         await search.fill(tripCode);
         await search.press('Enter');
-        const card = page.getByText(tripCode, { exact: true })
+        const card = activePage.getByText(tripCode, { exact: true })
           .locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
         await expect(card.getByRole('button', { name: 'Chọn chuyến' })).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'trip-search-result');
         await card.getByRole('button', { name: 'Chọn chuyến' }).click();
-        await expect(page.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
-        const rows = page.getByRole('table').last().locator('tbody tr');
+        await expect(activePage.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
+        const rows = activePage.getByRole('table').last().locator('tbody tr');
         await expect(rows).toHaveCount(orderPlans.length + previousRoadsideCodes.length);
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'manifest-all-rows');
-        const hideOtherRows = page.getByRole('switch', { name: 'Ẩn các dòng không thuộc kho này' });
+        const hideOtherRows = activePage.getByRole('switch', { name: 'Ẩn các dòng không thuộc kho này' });
         await hideOtherRows.click();
         await expect(hideOtherRows).toHaveAttribute('aria-checked', 'true');
         await expect(rows).toHaveCount(destinationPlan.count);
@@ -1300,8 +1317,8 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'hub-filtered-rows');
 
         const roadsideCode = `E2E-169-ROAD-ADD-${unique}-${tripIndex + 1}-${destinationPlan.key.toUpperCase()}`;
-        await page.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
-        const dialog = page.getByRole('dialog');
+        await activePage.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
+        const dialog = activePage.getByRole('dialog');
         await expect(dialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'roadside-form-open');
         await dialog.getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
@@ -1313,11 +1330,11 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         await dialog.getByPlaceholder('VD: Đà Nẵng, Khánh Hòa...').fill(destination.province);
         if (process.env.E2E_EVIDENCE_DIR) {
           await mkdir(process.env.E2E_EVIDENCE_DIR, { recursive: true });
-          await page.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-roadside-form.png`), fullPage: true, animations: 'disabled' });
+          await activePage.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-roadside-form.png`), fullPage: true, animations: 'disabled' });
         }
         await dialog.getByRole('button', { name: 'Xác nhận bốc thêm đơn về Hub' }).click();
         await expect(dialog).toBeHidden();
-        await expect(page.getByRole('row').filter({ hasText: roadsideCode })).toBeVisible();
+        await expect(activePage.getByRole('row').filter({ hasText: roadsideCode })).toBeVisible();
 
         const manifestBefore = await request.get(
           `${API_URL}/warehouse/trips/${encodeURIComponent(tripCode)}/manifest`,
@@ -1333,13 +1350,13 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         expect(roadsideLine.inTransitQuantity).toBe(1);
         roadsideOrderIds.push(Number(roadsideLine.id));
 
-        const receive = page.getByRole('button', { name: new RegExp(`Xác nhận nhập kho \\(${destinationPlan.count + 1} dòng\\)`) });
+        const receive = activePage.getByRole('button', { name: new RegExp(`Xác nhận nhập kho \\(${destinationPlan.count + 1} dòng\\)`) });
         await expect(receive).toBeEnabled();
         if (process.env.E2E_EVIDENCE_DIR) {
-          await page.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-inbound.png`), fullPage: true, animations: 'disabled' });
+          await activePage.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-inbound.png`), fullPage: true, animations: 'disabled' });
         }
         await receive.click();
-        const receiptDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /Phiếu Nhập Kho/ }) });
+        const receiptDialog = activePage.getByRole('dialog').filter({ has: activePage.getByRole('heading', { name: /Phiếu Nhập Kho/ }) });
         await expect(receiptDialog).toBeVisible({ timeout: 15_000 });
         const receiptRows = receiptDialog.getByRole('row');
         for (const code of [...stopCodes, roadsideCode]) await expect(receiptRows.filter({ hasText: code })).toHaveCount(1);
@@ -1347,7 +1364,7 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
           await expect(receiptRows.filter({ hasText: code })).toHaveCount(0);
         }
         if (process.env.E2E_EVIDENCE_DIR) {
-          await page.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-receipt.png`), fullPage: true, animations: 'disabled' });
+          await activePage.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-receipt.png`), fullPage: true, animations: 'disabled' });
         }
 
         const receipt = await request.get(
@@ -1374,6 +1391,7 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
       }
     }
   } finally {
+    for (const context of extraContexts) await context.close();
     const cleanupErrors: string[] = [];
     for (const trip of [...trips].reverse()) {
       try {
