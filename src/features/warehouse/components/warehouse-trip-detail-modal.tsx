@@ -1956,7 +1956,8 @@ export function WarehouseTripDetailModal({
                   </div>
                 </div>
 
-                {!effectiveReadOnly &&
+                {isOpen &&
+                  !effectiveReadOnly &&
                   mode === 'INBOUND' &&
                   (inboundBreakdown.unloadOrdersCount > 0 ||
                     inboundBreakdown.stayOrdersCount > 0) && (
