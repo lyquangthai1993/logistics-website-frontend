@@ -146,11 +146,13 @@ function WarehouseInboundContent() {
 
   const handleOpenTripDetail = (grp: InboundVehicleGroup) => {
     setSelectedTripGroup(grp);
+    setIsTripEditModalOpen(false);
     setIsTripViewModalOpen(true);
   };
 
   const handleResumeInboundTrip = (grp: InboundVehicleGroup) => {
     setSelectedTripGroup(grp);
+    setIsTripViewModalOpen(false);
     setIsTripEditModalOpen(true);
   };
 
@@ -1893,6 +1895,7 @@ function WarehouseInboundContent() {
           isOpen={isTripViewModalOpen}
           onClose={() => {
             setIsTripViewModalOpen(false);
+            setIsTripEditModalOpen(false);
             setSelectedTripGroup(null);
           }}
           tripGroup={selectedTripGroup}
@@ -1910,6 +1913,7 @@ function WarehouseInboundContent() {
           isOpen={isTripEditModalOpen}
           onClose={() => {
             setIsTripEditModalOpen(false);
+            setIsTripViewModalOpen(false);
             setSelectedTripGroup(null);
           }}
           tripGroup={selectedTripGroup}
