@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 import {
+  clearSession,
   loginAs,
   USER_ADMIN,
   USER_WAREHOUSE_HCM,
-  USER_WAREHOUSE_HYN,
   type LoginCredentials
 } from './helpers/auth';
 import { mkdir } from 'node:fs/promises';
@@ -11,6 +11,13 @@ import path from 'node:path';
 
 const FRONTEND_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
 const API_URL = process.env.API_URL ?? 'http://localhost:4001/api/v1';
+const USER_WAREHOUSE_HYN_NEW: LoginCredentials = {
+  username: 'warehouse_hyn_new',
+  email: 'warehouse_hyn_new',
+  password: USER_ADMIN.password,
+  role: 'WAREHOUSE_MANAGER',
+  hubName: 'Polaris Hub - Hưng Yên'
+};
 
 async function getToken(
   request: import('@playwright/test').APIRequestContext,
@@ -20,8 +27,9 @@ async function getToken(
     data: { email: user.email, password: user.password },
     timeout: 15_000
   });
-  expect(response.ok(), `Login ${user.username}: ${response.status()}`).toBeTruthy();
-  const body = await response.json();
+  const responseText = await response.text();
+  expect(response.ok(), `Login ${user.username}: ${response.status()} ${responseText}`).toBeTruthy();
+  const body = JSON.parse(responseText);
   return body?.data?.token ?? body?.token;
 }
 
@@ -40,19 +48,62 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     });
   };
   test.setTimeout(240_000);
-  const [hcmToken, hynToken, adminToken] = await Promise.all([
+  const [hcmToken, adminToken] = await Promise.all([
     getToken(request, USER_WAREHOUSE_HCM),
-    getToken(request, USER_WAREHOUSE_HYN),
     getToken(request, USER_ADMIN)
   ]);
   const unique = Date.now().toString().slice(-8);
   const originalCodes = [1, 2, 3].map((n) => `E2E-169-${unique}-${n}`);
   const roadsideCode = `E2E-169-ROAD-${unique}`;
   let tripCode: string | null = null;
+  let returnTripCode: string | null = null;
   const createdOrderIds: number[] = [];
   let dispatchConfirmed = false;
+  let returnDispatchConfirmed = false;
+  let localHynUserId: number | null = null;
 
   try {
+    let hynToken: string;
+    const hynLogin = await request.post(`${API_URL}/auth/email/login`, {
+      data: {
+        email: USER_WAREHOUSE_HYN_NEW.username,
+        password: USER_WAREHOUSE_HYN_NEW.password
+      },
+      timeout: 15_000
+    });
+    const hynLoginText = await hynLogin.text();
+    if (hynLogin.ok()) {
+      const hynLoginBody = JSON.parse(hynLoginText);
+      hynToken = hynLoginBody?.data?.token ?? hynLoginBody?.token;
+    } else if (
+      API_URL.startsWith('http://localhost:') &&
+      JSON.parse(hynLoginText)?.errors?.email === 'notFound'
+    ) {
+      const createLocalHynUser = await request.post(`${API_URL}/users`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        timeout: 15_000,
+        data: {
+          username: USER_WAREHOUSE_HYN_NEW.username,
+          email: 'warehouse_hyn_new.local-e2e@example.test',
+          password: USER_WAREHOUSE_HYN_NEW.password,
+          firstName: 'Warehouse',
+          lastName: 'Hung Yen E2E',
+          role: { id: 4 },
+          status: { id: 1 },
+          hub: { id: 3 }
+        }
+      });
+      const createText = await createLocalHynUser.text();
+      expect(createLocalHynUser.status(), createText).toBe(201);
+      const createdUser = JSON.parse(createText);
+      localHynUserId = Number((createdUser?.data ?? createdUser)?.id);
+      expect(localHynUserId).toBeGreaterThan(0);
+      hynToken = await getToken(request, USER_WAREHOUSE_HYN_NEW);
+    } else {
+      throw new Error(
+        `warehouse_hyn_new login failed (${hynLogin.status()}): ${hynLoginText}`
+      );
+    }
     const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
       headers: { Authorization: `Bearer ${hcmToken}` },
       timeout: 15_000,
@@ -137,7 +188,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     });
     expect([400, 403, 422]).toContain(rejectedOriginReceive.status());
 
-    await loginAs(page, USER_WAREHOUSE_HYN, FRONTEND_URL);
+    await loginAs(page, USER_WAREHOUSE_HYN_NEW, FRONTEND_URL);
     await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, {
       waitUntil: 'domcontentloaded'
     });
@@ -255,7 +306,119 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     await expect(roadsideOrderRow).toBeVisible({ timeout: 30_000 });
     await expect(roadsideOrderRow).toContainText(/LƯU KHO/i);
     await capture('08-don-boc-doc-duong-da-luu-kho.png');
+
+    const returnDraft = await request.post(`${API_URL}/warehouse/outbound/draft`, {
+      headers: { Authorization: `Bearer ${hynToken}` },
+      timeout: 15_000,
+      data: {
+        orderIds: [createdOrderIds[0]],
+        items: [
+          {
+            orderId: createdOrderIds[0],
+            quantityToExport: 1,
+            destinationHubId: 1,
+            deliveryMode: 'HUB_L1',
+            deliveryAddress: 'Andromeda Hub - HCM',
+            province: 'Hồ Chí Minh'
+          }
+        ],
+        mode: 'CUSTOMER',
+        licensePlate: `51H-HYN-HCM-${unique}`,
+        driverName: 'Tài xế E2E Hưng Yên về HCM'
+      }
+    });
+    expect(returnDraft.ok(), `Create HY to HCM trip: ${returnDraft.status()}`).toBeTruthy();
+    const returnDraftBody = await returnDraft.json();
+    returnTripCode = (returnDraftBody?.data ?? returnDraftBody)?.tripCode ?? null;
+    expect(returnTripCode).toMatch(/^SD\d+$/);
+
+    const returnDispatch = await request.post(`${API_URL}/warehouse/outbound/confirm`, {
+      headers: { Authorization: `Bearer ${hynToken}` },
+      timeout: 15_000,
+      data: {
+        draftTripCode: returnTripCode,
+        mode: 'CUSTOMER',
+        licensePlate: `51H-HYN-HCM-${unique}`,
+        driverName: 'Tài xế E2E Hưng Yên về HCM',
+        items: [
+          {
+            orderId: createdOrderIds[0],
+            quantityToExport: 1,
+            destinationHubId: 1,
+            deliveryMode: 'HUB_L1',
+            deliveryAddress: 'Andromeda Hub - HCM',
+            province: 'Hồ Chí Minh'
+          }
+        ]
+      }
+    });
+    expect(returnDispatch.ok(), `Confirm HY to HCM trip: ${returnDispatch.status()}`).toBeTruthy();
+    returnDispatchConfirmed = true;
+
+    await clearSession(page);
+    await loginAs(page, USER_WAREHOUSE_HCM, FRONTEND_URL);
+    await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, {
+      waitUntil: 'domcontentloaded'
+    });
+    await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+    await page.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
+    const hcmTripSearch = page.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
+    await hcmTripSearch.fill(returnTripCode!);
+    await hcmTripSearch.press('Enter');
+    const returnTripCard = page
+      .getByText(returnTripCode!, { exact: true })
+      .locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
+    await expect(returnTripCard.getByRole('button', { name: 'Chọn chuyến' })).toBeVisible();
+    await capture('15-chuyen-hung-yen-ve-hcm-cho-nhap.png');
+    await returnTripCard.getByRole('button', { name: 'Chọn chuyến' }).click();
+    await expect(page.getByRole('heading', { name: /Andromeda Hub - HCM/ })).toBeVisible();
+    await expect(page.locator(`input[value="${originalCodes[0]}"]`)).toBeVisible();
+    const hcmReceive = page.getByRole('button', { name: /Xác nhận nhập kho \(1 dòng\)/ });
+    await expect(hcmReceive).toBeEnabled();
+    await hcmReceive.click();
+    const hcmReceiptDialog = page.getByRole('dialog').filter({
+      has: page.getByRole('heading', { name: /Phiếu Nhập Kho/ })
+    });
+    await expect(hcmReceiptDialog).toBeVisible({ timeout: 15_000 });
+    await expect(hcmReceiptDialog.getByRole('row').filter({ hasText: originalCodes[0] })).toHaveCount(1);
+    await capture('16-phieu-nhap-hcm-tu-chuyen-hung-yen.png');
+
+    const hcmReceipt = await request.get(
+      `${API_URL}/warehouse/inbound/receipt-data?tripCode=${encodeURIComponent(returnTripCode!)}`,
+      { headers: { Authorization: `Bearer ${hcmToken}` }, timeout: 15_000 }
+    );
+    expect(hcmReceipt.ok(), `Read HCM return receipt: ${hcmReceipt.status()}`).toBeTruthy();
+    const hcmReceiptBody = await hcmReceipt.json();
+    const hcmReceiptData = hcmReceiptBody?.data ?? hcmReceiptBody;
+    expect((hcmReceiptData.items ?? []).map((item: any) => item.orderCode)).toContain(originalCodes[0]);
+    await page.goto(
+      `${FRONTEND_URL}/dashboard/warehouse/orders?search=${encodeURIComponent(originalCodes[0])}`,
+      { waitUntil: 'domcontentloaded' }
+    );
+    const hcmStoredRow = page.getByRole('row').filter({ hasText: originalCodes[0] });
+    await expect(hcmStoredRow).toBeVisible({ timeout: 30_000 });
+    await expect(hcmStoredRow).toContainText(/LƯU KHO/i);
+    await capture('17-don-nhap-lai-hcm-luu-kho.png');
   } finally {
+    if (returnTripCode) {
+      if (returnDispatchConfirmed) {
+        const rollbackReturn = await request.post(
+          `${API_URL}/warehouse/trips/${encodeURIComponent(returnTripCode)}/rollback`,
+          {
+            headers: { Authorization: `Bearer ${adminToken}` },
+            timeout: 15_000,
+            data: { reason: 'Dọn dữ liệu E2E luồng Hưng Yên về HCM' }
+          }
+        );
+        expect(rollbackReturn.ok(), `Rollback HY to HCM trip: ${rollbackReturn.status()}`).toBeTruthy();
+      } else {
+        const removeReturnDraft = await request.delete(
+          `${API_URL}/warehouse/outbound/drafts/${encodeURIComponent(returnTripCode)}`,
+          { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000 }
+        );
+        expect(removeReturnDraft.ok(), `Delete HY to HCM draft: ${removeReturnDraft.status()}`).toBeTruthy();
+      }
+    }
     if (tripCode) {
       const manifest = await request.get(
         `${API_URL}/warehouse/trips/${encodeURIComponent(tripCode)}/manifest`,
@@ -287,6 +450,13 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
         timeout: 15_000
       });
       expect(removeOrder.status() === 204 || removeOrder.ok()).toBeTruthy();
+    }
+    if (localHynUserId) {
+      const removeLocalHynUser = await request.delete(`${API_URL}/users/${localHynUserId}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        timeout: 15_000
+      });
+      expect(removeLocalHynUser.status() === 204 || removeLocalHynUser.ok()).toBeTruthy();
     }
   }
 });
