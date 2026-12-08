@@ -197,7 +197,7 @@ export function WarehouseAppendOrderModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className='w-[96vw] sm:max-w-7xl max-h-[90vh] overflow-y-auto p-2'>
+      <DialogContent className='w-[96vw] sm:max-w-7xl max-h-[85vh] overflow-y-auto p-2'>
         <DialogHeader className='p-1 border-b border-slate-100 dark:border-slate-800 pb-1.5'>
           <DialogTitle className='text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5'>
             <IconMapPin className='h-4 w-4 text-amber-600' />
