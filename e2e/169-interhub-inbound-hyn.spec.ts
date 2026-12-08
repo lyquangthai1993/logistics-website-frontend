@@ -104,6 +104,27 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
         `warehouse_hyn_new login failed (${hynLogin.status()}): ${hynLoginText}`
       );
     }
+    const [hynMeResponse, hcmMeResponse] = await Promise.all([
+      request.get(`${API_URL}/auth/me`, {
+        headers: { Authorization: `Bearer ${hynToken}` },
+        timeout: 15_000
+      }),
+      request.get(`${API_URL}/auth/me`, {
+        headers: { Authorization: `Bearer ${hcmToken}` },
+        timeout: 15_000
+      })
+    ]);
+    expect(hynMeResponse.ok(), `Read HYN account: ${hynMeResponse.status()}`).toBeTruthy();
+    expect(hcmMeResponse.ok(), `Read HCM account: ${hcmMeResponse.status()}`).toBeTruthy();
+    const hynMeBody = await hynMeResponse.json();
+    const hcmMeBody = await hcmMeResponse.json();
+    const hynHubId = Number((hynMeBody?.data ?? hynMeBody)?.hub?.id);
+    const hcmHubId = Number((hcmMeBody?.data ?? hcmMeBody)?.hub?.id);
+    expect(hynHubId).toBeGreaterThan(0);
+    expect(hcmHubId).toBeGreaterThan(0);
+    expect((hynMeBody?.data ?? hynMeBody)?.hub?.name).toBe('Polaris Hub - Hưng Yên');
+    expect((hcmMeBody?.data ?? hcmMeBody)?.hub?.name).toBe('Andromeda Hub - HCM');
+
     const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
       headers: { Authorization: `Bearer ${hcmToken}` },
       timeout: 15_000,
@@ -141,7 +162,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
         items: createdOrderIds.map((orderId) => ({
           orderId,
           quantityToExport: 1,
-          destinationHubId: 3,
+          destinationHubId: hynHubId,
           deliveryMode: 'HUB_L1',
           deliveryAddress: 'Polaris Hub - Hưng Yên',
           province: 'Hưng Yên'
@@ -167,7 +188,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
         items: createdOrderIds.map((orderId) => ({
           orderId,
           quantityToExport: 1,
-          destinationHubId: 3,
+          destinationHubId: hynHubId,
           deliveryMode: 'HUB_L1',
           deliveryAddress: 'Polaris Hub - Hưng Yên',
           province: 'Hưng Yên'
@@ -316,7 +337,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
           {
             orderId: createdOrderIds[0],
             quantityToExport: 1,
-            destinationHubId: 1,
+            destinationHubId: hcmHubId,
             deliveryMode: 'HUB_L1',
             deliveryAddress: 'Andromeda Hub - HCM',
             province: 'Hồ Chí Minh'
@@ -344,7 +365,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
           {
             orderId: createdOrderIds[0],
             quantityToExport: 1,
-            destinationHubId: 1,
+            destinationHubId: hcmHubId,
             deliveryMode: 'HUB_L1',
             deliveryAddress: 'Andromeda Hub - HCM',
             province: 'Hồ Chí Minh'
