@@ -258,7 +258,7 @@ export function WarehouseAppendOrderModal({
             </Button>
           </div>
 
-          <div className='overflow-x-auto rounded-md border border-slate-200 dark:border-slate-700'>
+          <div className='max-h-[55vh] overflow-auto rounded-md border border-slate-200 dark:border-slate-700'>
             <table className='w-full min-w-295 border-collapse text-left text-[10px]'>
               <thead className='sticky top-0 z-10 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'>
                 <tr>
