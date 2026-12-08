@@ -268,27 +268,6 @@ export function WarehouseAppendOrderModal({
             </Button>
           </div>
 
-          <div className='flex items-center justify-between gap-2'>
-            <div>
-              <h3 className='text-xs font-bold text-slate-800 dark:text-slate-100'>
-                Danh sách hàng bốc thêm
-              </h3>
-              <p className='text-[10px] text-slate-500'>
-                Mỗi hàng là một vận đơn; các dòng đã ghi nhận sẽ được giữ nguyên.
-              </p>
-            </div>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              onClick={addRow}
-              disabled={disabled || isSubmitting}
-              className='h-7 shrink-0 px-2 text-[10px] font-bold text-blue-700 dark:text-blue-300'
-            >
-              <IconPlus className='mr-1 h-3 w-3' /> Thêm dòng hàng
-            </Button>
-          </div>
-
           <div className='max-h-[55vh] overflow-auto rounded-md border border-slate-200 dark:border-slate-700'>
             <table className='w-full min-w-205 border-collapse text-left text-[10px]'>
               <thead className='sticky top-0 z-10 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'>
