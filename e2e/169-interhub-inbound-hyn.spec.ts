@@ -1087,6 +1087,16 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
 }) => {
   test.setTimeout(600_000);
   type HubKey = 'hcm' | 'hyn' | 'dad';
+  const captureStopStep = async (tripNumber: number, hub: HubKey, step: string) => {
+    const evidenceDir = process.env.E2E_EVIDENCE_DIR;
+    if (!evidenceDir) return;
+    await mkdir(evidenceDir, { recursive: true });
+    await page.screenshot({
+      path: path.join(evidenceDir, `trip-${tripNumber}-${hub}-${step}.png`),
+      fullPage: true,
+      animations: 'disabled'
+    });
+  };
   const unique = Date.now().toString().slice(-8);
   const adminToken = await getToken(request, USER_ADMIN);
   const hubs: Record<HubKey, {
@@ -1258,20 +1268,28 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
 
         await clearSession(page);
         await loginAs(page, destination.user, FRONTEND_URL);
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'login');
         await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, { waitUntil: 'domcontentloaded' });
+        await expect(page.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'inbound-home');
         await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+        await expect(page.getByRole('button', { name: /Luân chuyển nội bộ/ })).toBeVisible();
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'create-inbound');
         await page.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
         const search = page.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
         await expect(search).toBeVisible();
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'transfer-list');
         await search.fill(tripCode);
         await search.press('Enter');
         const card = page.getByText(tripCode, { exact: true })
           .locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
         await expect(card.getByRole('button', { name: 'Chọn chuyến' })).toBeVisible();
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'trip-search-result');
         await card.getByRole('button', { name: 'Chọn chuyến' }).click();
         await expect(page.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
         const rows = page.getByRole('table').last().locator('tbody tr');
         await expect(rows).toHaveCount(orderPlans.length + previousRoadsideCodes.length);
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'manifest-all-rows');
         const hideOtherRows = page.getByRole('switch', { name: 'Ẩn các dòng không thuộc kho này' });
         await hideOtherRows.click();
         await expect(hideOtherRows).toHaveAttribute('aria-checked', 'true');
@@ -1279,11 +1297,13 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         for (const code of stopCodes) await expect(rows.filter({ hasText: code })).toHaveCount(1);
         for (const code of otherCodes) await expect(rows.filter({ hasText: code })).toHaveCount(0);
         for (const code of previousRoadsideCodes) await expect(rows.filter({ hasText: code })).toHaveCount(0);
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'hub-filtered-rows');
 
         const roadsideCode = `E2E-169-ROAD-ADD-${unique}-${tripIndex + 1}-${destinationPlan.key.toUpperCase()}`;
         await page.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
+        await captureStopStep(tripIndex + 1, destinationPlan.key, 'roadside-form-open');
         await dialog.getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
           .fill(`Điểm dọc đường E2E ${origin.name} đến ${destination.name}`);
         await dialog.getByPlaceholder('Để trống hệ thống tự cấp mã').fill(roadsideCode);
@@ -1297,6 +1317,7 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         }
         await dialog.getByRole('button', { name: 'Xác nhận bốc thêm đơn về Hub' }).click();
         await expect(dialog).toBeHidden();
+        await expect(page.getByRole('row').filter({ hasText: roadsideCode })).toBeVisible();
 
         const manifestBefore = await request.get(
           `${API_URL}/warehouse/trips/${encodeURIComponent(tripCode)}/manifest`,
