@@ -4,6 +4,7 @@ import {
   loginAs,
   USER_ADMIN,
   USER_WAREHOUSE_HCM,
+  USER_WAREHOUSE_DAD,
   type LoginCredentials
 } from './helpers/auth';
 import { mkdir } from 'node:fs/promises';
@@ -479,6 +480,911 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
       });
       expect(removeLocalHynUser.status() === 204 || removeLocalHynUser.ok()).toBeTruthy();
     }
+  }
+});
+
+test('Thủ kho Hưng Yên nhận đúng nhiều chuyến trung chuyển riêng từ HCM', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(300_000);
+  const unique = Date.now().toString().slice(-8);
+  const [hcmToken, adminToken] = await Promise.all([
+    getToken(request, USER_WAREHOUSE_HCM),
+    getToken(request, USER_ADMIN)
+  ]);
+  const trips: Array<{
+    tripCode: string;
+    orderCodes: string[];
+    orderIds: number[];
+    dispatched: boolean;
+  }> = [];
+  const allOrderIds: number[] = [];
+  let localHynUserId: number | null = null;
+
+  try {
+    let hynToken: string;
+    const hynLogin = await request.post(`${API_URL}/auth/email/login`, {
+      data: {
+        email: USER_WAREHOUSE_HYN_NEW.username,
+        password: USER_WAREHOUSE_HYN_NEW.password
+      },
+      timeout: 15_000
+    });
+    const hynLoginText = await hynLogin.text();
+    if (hynLogin.ok()) {
+      const body = JSON.parse(hynLoginText);
+      hynToken = body?.data?.token ?? body?.token;
+    } else if (
+      API_URL.startsWith('http://localhost:') &&
+      JSON.parse(hynLoginText)?.errors?.email === 'notFound'
+    ) {
+      const createLocalUser = await request.post(`${API_URL}/users`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        timeout: 15_000,
+        data: {
+          username: USER_WAREHOUSE_HYN_NEW.username,
+          email: 'warehouse_hyn_new.local-e2e@example.test',
+          password: USER_WAREHOUSE_HYN_NEW.password,
+          firstName: 'Warehouse',
+          lastName: 'Hung Yen E2E',
+          role: { id: 4 },
+          status: { id: 1 },
+          hub: { id: 3 }
+        }
+      });
+      const createText = await createLocalUser.text();
+      expect(createLocalUser.status(), createText).toBe(201);
+      const body = JSON.parse(createText);
+      localHynUserId = Number((body?.data ?? body)?.id);
+      expect(localHynUserId).toBeGreaterThan(0);
+      hynToken = await getToken(request, USER_WAREHOUSE_HYN_NEW);
+    } else {
+      throw new Error(`warehouse_hyn_new login failed (${hynLogin.status()})`);
+    }
+
+    const [hynMeResponse, hcmMeResponse] = await Promise.all([
+      request.get(`${API_URL}/auth/me`, {
+        headers: { Authorization: `Bearer ${hynToken}` },
+        timeout: 15_000
+      }),
+      request.get(`${API_URL}/auth/me`, {
+        headers: { Authorization: `Bearer ${hcmToken}` },
+        timeout: 15_000
+      })
+    ]);
+    expect(hynMeResponse.ok()).toBeTruthy();
+    expect(hcmMeResponse.ok()).toBeTruthy();
+    const hynMeBody = await hynMeResponse.json();
+    const hcmMeBody = await hcmMeResponse.json();
+    const hynHubId = Number((hynMeBody?.data ?? hynMeBody)?.hub?.id);
+    const hcmHubName = (hcmMeBody?.data ?? hcmMeBody)?.hub?.name;
+    expect(hynHubId).toBeGreaterThan(0);
+    expect((hynMeBody?.data ?? hynMeBody)?.hub?.name).toBe('Polaris Hub - Hưng Yên');
+    expect(hcmHubName).toBe('Andromeda Hub - HCM');
+
+    // HCM creates three separate trips. Each trip contains two distinct orders,
+    // and every outbound row is addressed to the same receiving Hub in Hưng Yên.
+    for (let tripIndex = 1; tripIndex <= 3; tripIndex += 1) {
+      const licensePlate = `51H-MULTI-${unique}-${tripIndex}`;
+      const orderCodes = [1, 2].map(
+        (rowIndex) => `E2E-169-MULTI-${unique}-${tripIndex}-${rowIndex}`
+      );
+      const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
+        headers: { Authorization: `Bearer ${hcmToken}` },
+        timeout: 15_000,
+        data: {
+          licensePlate: `51C-MULTI-${unique}-${tripIndex}`,
+          driverName: 'Tài xế E2E nhiều chuyến trung chuyển',
+          receiveDate: new Date().toISOString().slice(0, 10),
+          items: orderCodes.map((orderCode) => ({
+            orderCode,
+            goodsDescription: `Hàng kiểm thử chuyến trung chuyển ${tripIndex}`,
+            totalQuantity: 1,
+            totalWeight: 1.5,
+            totalVolume: 0.05,
+            pickupAddress: 'Andromeda Hub - HCM',
+            deliveryAddress: 'Polaris Hub - Hưng Yên',
+            province: 'Hưng Yên',
+            initialStatus: 'INBOUND'
+          }))
+        }
+      });
+      expect(intake.ok(), `Create HCM stock for trip ${tripIndex}: ${intake.status()}`).toBeTruthy();
+      const intakeBody = await intake.json();
+      const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
+      const orderIds = sourceOrders.map((row: any) => Number(row.id)).filter((id: number) => id > 0);
+      expect(orderIds).toHaveLength(2);
+      allOrderIds.push(...orderIds);
+
+      const draft = await request.post(`${API_URL}/warehouse/outbound/draft`, {
+        headers: { Authorization: `Bearer ${hcmToken}` },
+        timeout: 15_000,
+        data: {
+          orderIds,
+          items: orderIds.map((orderId) => ({
+            orderId,
+            quantityToExport: 1,
+            destinationHubId: hynHubId,
+            deliveryMode: 'HUB_L1',
+            deliveryAddress: 'Polaris Hub - Hưng Yên',
+            province: 'Hưng Yên'
+          })),
+          mode: 'CUSTOMER',
+          licensePlate,
+          driverName: 'Tài xế E2E nhiều chuyến trung chuyển'
+        }
+      });
+      expect(draft.ok(), `Create HCM transfer trip ${tripIndex}: ${draft.status()}`).toBeTruthy();
+      const draftBody = await draft.json();
+      const tripCode = (draftBody?.data ?? draftBody)?.tripCode as string;
+      expect(tripCode).toMatch(/^SD\d+$/);
+      const trip = { tripCode, orderCodes, orderIds, dispatched: false };
+      trips.push(trip);
+
+      const hiddenBeforeDispatch = await request.get(
+        `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode)}`,
+        { headers: { Authorization: `Bearer ${hynToken}` }, timeout: 15_000 }
+      );
+      expect(hiddenBeforeDispatch.ok()).toBeTruthy();
+      const hiddenBody = await hiddenBeforeDispatch.json();
+      const hiddenEnvelope = hiddenBody?.data ?? hiddenBody;
+      expect(hiddenEnvelope.data ?? hiddenEnvelope).toHaveLength(0);
+
+      const dispatch = await request.post(`${API_URL}/warehouse/outbound/confirm`, {
+        headers: { Authorization: `Bearer ${hcmToken}` },
+        timeout: 15_000,
+        data: {
+          draftTripCode: tripCode,
+          mode: 'CUSTOMER',
+          licensePlate,
+          driverName: 'Tài xế E2E nhiều chuyến trung chuyển',
+          items: orderIds.map((orderId) => ({
+            orderId,
+            quantityToExport: 1,
+            destinationHubId: hynHubId,
+            deliveryMode: 'HUB_L1',
+            deliveryAddress: 'Polaris Hub - Hưng Yên',
+            province: 'Hưng Yên'
+          }))
+        }
+      });
+      expect(dispatch.ok(), `Dispatch HCM transfer trip ${tripIndex}: ${dispatch.status()}`).toBeTruthy();
+      trip.dispatched = true;
+
+      const visibleAfterDispatch = await request.get(
+        `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode)}`,
+        { headers: { Authorization: `Bearer ${hynToken}` }, timeout: 15_000 }
+      );
+      expect(visibleAfterDispatch.ok()).toBeTruthy();
+      const visibleBody = await visibleAfterDispatch.json();
+      const visibleEnvelope = visibleBody?.data ?? visibleBody;
+      const visibleRows = visibleEnvelope.data ?? visibleEnvelope;
+      expect(visibleRows).toHaveLength(1);
+      expect(visibleRows[0].tripCode).toBe(tripCode);
+      expect(visibleRows[0].ordersForHubCount ?? visibleRows[0].ordersCount).toBe(2);
+    }
+
+    expect(new Set(trips.map((trip) => trip.tripCode)).size).toBe(3);
+    await loginAs(page, USER_WAREHOUSE_HYN_NEW, FRONTEND_URL);
+    for (let tripIndex = 0; tripIndex < trips.length; tripIndex += 1) {
+      const trip = trips[tripIndex];
+      await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, {
+        waitUntil: 'domcontentloaded'
+      });
+      await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+      await page.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
+      const tripSearch = page.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
+      await expect(tripSearch).toBeVisible();
+      await tripSearch.fill(trip.tripCode);
+      await tripSearch.press('Enter');
+      const tripCard = page
+        .getByText(trip.tripCode, { exact: true })
+        .locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
+      await expect(tripCard.getByRole('button', { name: 'Chọn chuyến' })).toBeVisible();
+      await tripCard.getByRole('button', { name: 'Chọn chuyến' }).click();
+      await expect(page.getByText('Nhập chuyến trung chuyển tại Polaris Hub - Hưng Yên', { exact: true })).toBeVisible();
+
+      const gridRows = page.getByRole('table').last().locator('tbody tr');
+      await expect(gridRows).toHaveCount(2);
+      const visibleOrderInputs = page.getByPlaceholder('Mã vận đơn');
+      await expect(visibleOrderInputs).toHaveCount(2);
+      await expect(visibleOrderInputs.nth(0)).toHaveValue(trip.orderCodes[0]);
+      await expect(visibleOrderInputs.nth(1)).toHaveValue(trip.orderCodes[1]);
+      const receive = page.getByRole('button', { name: /Xác nhận nhập kho \(2 dòng\)/ });
+      await expect(receive).toBeEnabled();
+      await receive.click();
+      const receiptDialog = page.getByRole('dialog').filter({
+        has: page.getByRole('heading', { name: /Phiếu Nhập Kho/ })
+      });
+      await expect(receiptDialog).toBeVisible({ timeout: 15_000 });
+      const receiptRows = receiptDialog.getByRole('row');
+      for (const orderCode of trip.orderCodes) {
+        await expect(receiptRows.filter({ hasText: orderCode })).toHaveCount(1);
+      }
+      const otherTripCodes = trips
+        .filter((other) => other.tripCode !== trip.tripCode)
+        .flatMap((other) => other.orderCodes);
+      for (const orderCode of otherTripCodes) {
+        await expect(receiptRows.filter({ hasText: orderCode })).toHaveCount(0);
+      }
+
+      const receipt = await request.get(
+        `${API_URL}/warehouse/inbound/receipt-data?tripCode=${encodeURIComponent(trip.tripCode)}`,
+        { headers: { Authorization: `Bearer ${hynToken}` }, timeout: 15_000 }
+      );
+      expect(receipt.ok(), `Read receipt for ${trip.tripCode}: ${receipt.status()}`).toBeTruthy();
+      const receiptBody = await receipt.json();
+      const receiptData = receiptBody?.data ?? receiptBody;
+      expect((receiptData.items ?? []).map((item: any) => item.orderCode).sort()).toEqual(
+        [...trip.orderCodes].sort()
+      );
+    }
+
+    for (const trip of trips) {
+      const manifestResponse = await request.get(
+        `${API_URL}/warehouse/trips/${encodeURIComponent(trip.tripCode)}/manifest`,
+        { headers: { Authorization: `Bearer ${hynToken}` }, timeout: 15_000 }
+      );
+      expect(manifestResponse.ok()).toBeTruthy();
+      const manifestBody = await manifestResponse.json();
+      const manifest = manifestBody?.data ?? manifestBody;
+      const receivedCodes = manifest.lines
+        .filter((line: any) => line.isReceivedHere && line.hubStatus === 'INBOUND')
+        .map((line: any) => line.orderCode)
+        .sort();
+      expect(receivedCodes).toEqual([...trip.orderCodes].sort());
+    }
+  } finally {
+    const cleanupErrors: string[] = [];
+    for (const trip of [...trips].reverse()) {
+      try {
+        if (trip.dispatched) {
+          const rollback = await request.post(
+            `${API_URL}/warehouse/trips/${encodeURIComponent(trip.tripCode)}/rollback`,
+            {
+              headers: { Authorization: `Bearer ${adminToken}` },
+              timeout: 15_000,
+              data: { reason: 'Dọn dữ liệu E2E nhiều chuyến HCM - Hưng Yên' }
+            }
+          );
+          if (!rollback.ok()) cleanupErrors.push(`rollback ${trip.tripCode}: ${rollback.status()}`);
+        } else {
+          const removeDraft = await request.delete(
+            `${API_URL}/warehouse/outbound/drafts/${encodeURIComponent(trip.tripCode)}`,
+            { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000 }
+          );
+          if (!removeDraft.ok()) cleanupErrors.push(`draft ${trip.tripCode}: ${removeDraft.status()}`);
+        }
+      } catch (error) {
+        cleanupErrors.push(`trip ${trip.tripCode}: ${String(error)}`);
+      }
+    }
+    for (const orderId of new Set(allOrderIds)) {
+      try {
+        const removeOrder = await request.delete(`${API_URL}/orders/${orderId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          timeout: 15_000
+        });
+        if (!removeOrder.ok() && removeOrder.status() !== 204) {
+          cleanupErrors.push(`order ${orderId}: ${removeOrder.status()}`);
+        }
+      } catch (error) {
+        cleanupErrors.push(`order ${orderId}: ${String(error)}`);
+      }
+    }
+    if (localHynUserId) {
+      try {
+        const removeUser = await request.delete(`${API_URL}/users/${localHynUserId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          timeout: 15_000
+        });
+        if (!removeUser.ok() && removeUser.status() !== 204) {
+          cleanupErrors.push(`temporary HYN user: ${removeUser.status()}`);
+        }
+      } catch (error) {
+        cleanupErrors.push(`temporary HYN user: ${String(error)}`);
+      }
+    }
+    expect(cleanupErrors, 'E2E cleanup must remove all generated trips, orders, and local user').toEqual([]);
+  }
+});
+
+test('Một chuyến HCM giao hai Hub: Hưng Yên và Đà Nẵng chỉ nhận đúng hàng của mình', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(300_000);
+  const unique = Date.now().toString().slice(-8);
+  const [hcmToken, adminToken, dadToken] = await Promise.all([
+    getToken(request, USER_WAREHOUSE_HCM),
+    getToken(request, USER_ADMIN),
+    getToken(request, USER_WAREHOUSE_DAD)
+  ]);
+  const orderCodes = {
+    hyn: [1, 2].map((line) => `E2E-169-CROSS-${unique}-HYN-${line}`),
+    dad: [1, 2].map((line) => `E2E-169-CROSS-${unique}-DAD-${line}`)
+  };
+  const orderIds: number[] = [];
+  let tripCode: string | null = null;
+  let dispatched = false;
+  let localHynUserId: number | null = null;
+
+  try {
+    let hynToken: string;
+    const hynLogin = await request.post(`${API_URL}/auth/email/login`, {
+      data: { email: USER_WAREHOUSE_HYN_NEW.username, password: USER_WAREHOUSE_HYN_NEW.password },
+      timeout: 15_000
+    });
+    const hynLoginText = await hynLogin.text();
+    if (hynLogin.ok()) {
+      const body = JSON.parse(hynLoginText);
+      hynToken = body?.data?.token ?? body?.token;
+    } else if (
+      API_URL.startsWith('http://localhost:') &&
+      JSON.parse(hynLoginText)?.errors?.email === 'notFound'
+    ) {
+      const createLocalUser = await request.post(`${API_URL}/users`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        timeout: 15_000,
+        data: {
+          username: USER_WAREHOUSE_HYN_NEW.username,
+          email: 'warehouse_hyn_new.local-e2e@example.test',
+          password: USER_WAREHOUSE_HYN_NEW.password,
+          firstName: 'Warehouse',
+          lastName: 'Hung Yen E2E',
+          role: { id: 4 },
+          status: { id: 1 },
+          hub: { id: 3 }
+        }
+      });
+      const createBody = await createLocalUser.json();
+      expect(createLocalUser.status()).toBe(201);
+      localHynUserId = Number((createBody?.data ?? createBody)?.id);
+      expect(localHynUserId).toBeGreaterThan(0);
+      hynToken = await getToken(request, USER_WAREHOUSE_HYN_NEW);
+    } else {
+      throw new Error(`warehouse_hyn_new login failed (${hynLogin.status()}): ${hynLoginText}`);
+    }
+
+    const [hcmMeResponse, hynMeResponse, dadMeResponse] = await Promise.all([
+      request.get(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${hcmToken}` }, timeout: 15_000 }),
+      request.get(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${hynToken}` }, timeout: 15_000 }),
+      request.get(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${dadToken}` }, timeout: 15_000 })
+    ]);
+    expect(hcmMeResponse.ok()).toBeTruthy();
+    expect(hynMeResponse.ok()).toBeTruthy();
+    expect(dadMeResponse.ok()).toBeTruthy();
+    const [hcmMeBody, hynMeBody, dadMeBody] = await Promise.all([
+      hcmMeResponse.json(), hynMeResponse.json(), dadMeResponse.json()
+    ]);
+    const hcmHubName = (hcmMeBody?.data ?? hcmMeBody)?.hub?.name;
+    const hynHub = (hynMeBody?.data ?? hynMeBody)?.hub;
+    const dadHub = (dadMeBody?.data ?? dadMeBody)?.hub;
+    const hynHubId = Number(hynHub?.id);
+    const dadHubId = Number(dadHub?.id);
+    expect(hcmHubName).toBe('Andromeda Hub - HCM');
+    expect(hynHub?.name).toBe('Polaris Hub - Hưng Yên');
+    expect(dadHub?.name).toBe('Magellan Hub - Đà Nẵng');
+    expect(hynHubId).toBeGreaterThan(0);
+    expect(dadHubId).toBeGreaterThan(0);
+    expect(dadHubId).not.toBe(hynHubId);
+
+    const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
+      headers: { Authorization: `Bearer ${hcmToken}` },
+      timeout: 15_000,
+      data: {
+        licensePlate: `51C-CROSS-${unique}`,
+        driverName: 'Tài xế E2E chuyến hai Hub',
+        receiveDate: new Date().toISOString().slice(0, 10),
+        items: [...orderCodes.hyn, ...orderCodes.dad].map((orderCode) => ({
+          orderCode,
+          goodsDescription: 'Hàng kiểm thử chuyến giao nhiều Hub',
+          totalQuantity: 1,
+          totalWeight: 2,
+          totalVolume: 0.1,
+          pickupAddress: 'Andromeda Hub - HCM',
+          deliveryAddress: 'Kiểm thử liên Hub',
+          province: 'Hưng Yên',
+          initialStatus: 'INBOUND'
+        }))
+      }
+    });
+    expect(intake.ok(), `Create HCM stock: ${intake.status()}`).toBeTruthy();
+    const intakeBody = await intake.json();
+    const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
+    const orderByCode = new Map(sourceOrders.map((row: any) => [row.orderCode, Number(row.id)]));
+    expect(orderByCode.size).toBe(4);
+    for (const code of [...orderCodes.hyn, ...orderCodes.dad]) {
+      const id = orderByCode.get(code);
+      expect(id, `HCM stock order ${code}`).toBeGreaterThan(0);
+      orderIds.push(id!);
+    }
+
+    const items = orderIds.map((orderId, index) => {
+      const isHynOrder = index < orderCodes.hyn.length;
+      return {
+        orderId,
+        quantityToExport: 1,
+        destinationHubId: isHynOrder ? hynHubId : dadHubId,
+        deliveryMode: 'HUB_L1',
+        deliveryAddress: isHynOrder ? 'Polaris Hub - Hưng Yên' : 'Magellan Hub - Đà Nẵng',
+        province: isHynOrder ? 'Hưng Yên' : 'Đà Nẵng'
+      };
+    });
+    const licensePlate = `51H-CROSS-${unique}`;
+    const draft = await request.post(`${API_URL}/warehouse/outbound/draft`, {
+      headers: { Authorization: `Bearer ${hcmToken}` },
+      timeout: 15_000,
+      data: { orderIds, items, mode: 'CUSTOMER', licensePlate, driverName: 'Tài xế E2E chuyến hai Hub' }
+    });
+    expect(draft.ok(), `Draft mixed-destination trip: ${draft.status()}`).toBeTruthy();
+    const draftBody = await draft.json();
+    tripCode = (draftBody?.data ?? draftBody)?.tripCode;
+    expect(tripCode).toMatch(/^SD\d+$/);
+
+    for (const recipient of [
+      { name: 'Hưng Yên', token: hynToken },
+      { name: 'Đà Nẵng', token: dadToken }
+    ]) {
+      const pending = await request.get(
+        `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode!)}`,
+        { headers: { Authorization: `Bearer ${recipient.token}` }, timeout: 15_000 }
+      );
+      expect(pending.ok(), `Read ${recipient.name} pending trips: ${pending.status()}`).toBeTruthy();
+      const body = await pending.json();
+      const envelope = body?.data ?? body;
+      expect(envelope.data ?? envelope, `${recipient.name} must not see an undispatched trip`).toHaveLength(0);
+    }
+
+    const dispatch = await request.post(`${API_URL}/warehouse/outbound/confirm`, {
+      headers: { Authorization: `Bearer ${hcmToken}` },
+      timeout: 15_000,
+      data: {
+        draftTripCode: tripCode,
+        mode: 'CUSTOMER',
+        licensePlate,
+        driverName: 'Tài xế E2E chuyến hai Hub',
+        items
+      }
+    });
+    expect(dispatch.ok(), `Dispatch HCM trip to two Hubs: ${dispatch.status()}`).toBeTruthy();
+    dispatched = true;
+
+    const receivingHubs = [
+      { key: 'hyn' as const, name: 'Hưng Yên', token: hynToken, user: USER_WAREHOUSE_HYN_NEW, codes: orderCodes.hyn },
+      { key: 'dad' as const, name: 'Đà Nẵng', token: dadToken, user: USER_WAREHOUSE_DAD, codes: orderCodes.dad }
+    ];
+    for (const hub of receivingHubs) {
+      const expected = await request.get(
+        `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode!)}`,
+        { headers: { Authorization: `Bearer ${hub.token}` }, timeout: 15_000 }
+      );
+      expect(expected.ok(), `Read ${hub.name} expected trip: ${expected.status()}`).toBeTruthy();
+      const expectedBody = await expected.json();
+      const expectedEnvelope = expectedBody?.data ?? expectedBody;
+      const expectedRows = expectedEnvelope.data ?? expectedEnvelope;
+      expect(expectedRows).toHaveLength(1);
+      expect(expectedRows[0].tripCode).toBe(tripCode);
+      if (expectedRows[0].ordersForHubCount !== undefined) {
+        expect(expectedRows[0].ordersForHubCount).toBe(2);
+      }
+
+      await clearSession(page);
+      await loginAs(page, hub.user, FRONTEND_URL);
+      await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+      await page.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
+      const search = page.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
+      await expect(search).toBeVisible();
+      await search.fill(tripCode!);
+      await search.press('Enter');
+      const card = page.getByText(tripCode!, { exact: true })
+        .locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
+      await expect(card.getByRole('button', { name: 'Chọn chuyến' })).toBeVisible();
+      await card.getByRole('button', { name: 'Chọn chuyến' }).click();
+      const fullHubName = hub.name === 'Đà Nẵng' ? 'Magellan Hub - Đà Nẵng' : 'Polaris Hub - Hưng Yên';
+      await expect(page.getByRole('heading', { name: `Nhập kho · ${fullHubName}` })).toBeVisible();
+      const lineTable = page.getByRole('table').last();
+      const lineRows = lineTable.locator('tbody tr');
+      await expect(lineRows).toHaveCount(4);
+      const hideOtherHubRows = page.getByRole('switch', { name: 'Ẩn các dòng không thuộc kho này' });
+      await hideOtherHubRows.click();
+      await expect(hideOtherHubRows).toHaveAttribute('aria-checked', 'true');
+      await expect(lineRows).toHaveCount(2);
+      for (const code of hub.codes) await expect(lineRows.filter({ hasText: code })).toHaveCount(1);
+      for (const otherCode of receivingHubs.filter((other) => other.key !== hub.key).flatMap((other) => other.codes)) {
+        await expect(lineRows.filter({ hasText: otherCode })).toHaveCount(0);
+      }
+      if (process.env.E2E_EVIDENCE_DIR) {
+        await mkdir(process.env.E2E_EVIDENCE_DIR, { recursive: true });
+        await page.screenshot({
+          path: path.join(process.env.E2E_EVIDENCE_DIR, `mixed-trip-${hub.key}-inbound.png`),
+          fullPage: true,
+          animations: 'disabled'
+        });
+      }
+
+      const receive = page.getByRole('button', { name: /Xác nhận nhập kho \(2 dòng\)/ });
+      await expect(receive).toBeEnabled();
+      await receive.click();
+      const receiptDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /Phiếu Nhập Kho/ }) });
+      await expect(receiptDialog).toBeVisible({ timeout: 15_000 });
+      const receiptRows = receiptDialog.getByRole('row');
+      for (const code of hub.codes) await expect(receiptRows.filter({ hasText: code })).toHaveCount(1);
+      for (const otherCode of receivingHubs.filter((other) => other.key !== hub.key).flatMap((other) => other.codes)) {
+        await expect(receiptRows.filter({ hasText: otherCode })).toHaveCount(0);
+      }
+      if (process.env.E2E_EVIDENCE_DIR) {
+        await mkdir(process.env.E2E_EVIDENCE_DIR, { recursive: true });
+        await page.screenshot({
+          path: path.join(process.env.E2E_EVIDENCE_DIR, `mixed-trip-${hub.key}-receipt.png`),
+          fullPage: true,
+          animations: 'disabled'
+        });
+      }
+
+      const receipt = await request.get(
+        `${API_URL}/warehouse/inbound/receipt-data?tripCode=${encodeURIComponent(tripCode!)}`,
+        { headers: { Authorization: `Bearer ${hub.token}` }, timeout: 15_000 }
+      );
+      expect(receipt.ok(), `Read ${hub.name} receipt: ${receipt.status()}`).toBeTruthy();
+      const receiptBody = await receipt.json();
+      const receiptData = receiptBody?.data ?? receiptBody;
+      expect((receiptData.items ?? []).map((item: any) => item.orderCode).sort()).toEqual([...hub.codes].sort());
+
+      const manifestResponse = await request.get(
+        `${API_URL}/warehouse/trips/${encodeURIComponent(tripCode!)}/manifest`,
+        { headers: { Authorization: `Bearer ${hub.token}` }, timeout: 15_000 }
+      );
+      expect(manifestResponse.ok()).toBeTruthy();
+      const manifestBody = await manifestResponse.json();
+      const manifest = manifestBody?.data ?? manifestBody;
+      const receivedCodes = manifest.lines
+        .filter((line: any) => line.isReceivedHere && line.hubStatus === 'INBOUND')
+        .map((line: any) => line.orderCode)
+        .sort();
+      expect(receivedCodes).toEqual([...hub.codes].sort());
+    }
+  } finally {
+    const cleanupErrors: string[] = [];
+    if (tripCode) {
+      try {
+        const cleanup = dispatched
+          ? await request.post(`${API_URL}/warehouse/trips/${encodeURIComponent(tripCode)}/rollback`, {
+              headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000,
+              data: { reason: 'Dọn E2E chuyến HCM giao nhiều Hub' }
+            })
+          : await request.delete(`${API_URL}/warehouse/outbound/drafts/${encodeURIComponent(tripCode)}`, {
+              headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000
+            });
+        if (!cleanup.ok()) cleanupErrors.push(`trip ${tripCode}: ${cleanup.status()}`);
+      } catch (error) { cleanupErrors.push(`trip ${tripCode}: ${String(error)}`); }
+    }
+    for (const orderId of orderIds) {
+      try {
+        const remove = await request.delete(`${API_URL}/orders/${orderId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000
+        });
+        if (!remove.ok() && remove.status() !== 204) cleanupErrors.push(`order ${orderId}: ${remove.status()}`);
+      } catch (error) { cleanupErrors.push(`order ${orderId}: ${String(error)}`); }
+    }
+    if (localHynUserId) {
+      try {
+        const remove = await request.delete(`${API_URL}/users/${localHynUserId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000
+        });
+        if (!remove.ok() && remove.status() !== 204) cleanupErrors.push(`local HYN user: ${remove.status()}`);
+      } catch (error) { cleanupErrors.push(`local HYN user: ${String(error)}`); }
+    }
+    expect(cleanupErrors, 'Cleanup mixed-destination test data').toEqual([]);
+  }
+});
+
+test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nhập đúng phần hàng', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(600_000);
+  type HubKey = 'hcm' | 'hyn' | 'dad';
+  const unique = Date.now().toString().slice(-8);
+  const adminToken = await getToken(request, USER_ADMIN);
+  const hubs: Record<HubKey, {
+    name: string;
+    province: string;
+    address: string;
+    user: LoginCredentials;
+    token?: string;
+    id?: number;
+  }> = {
+    hcm: { name: 'Andromeda Hub - HCM', province: 'Hồ Chí Minh', address: 'Andromeda Hub - HCM', user: USER_WAREHOUSE_HCM },
+    hyn: { name: 'Polaris Hub - Hưng Yên', province: 'Hưng Yên', address: 'Polaris Hub - Hưng Yên', user: USER_WAREHOUSE_HYN_NEW },
+    dad: { name: 'Magellan Hub - Đà Nẵng', province: 'Đà Nẵng', address: 'Magellan Hub - Đà Nẵng', user: USER_WAREHOUSE_DAD }
+  };
+  const sourcePlans: Array<{ origin: HubKey; destinations: Array<{ key: HubKey; count: number }> }> = [
+    { origin: 'hcm', destinations: [{ key: 'dad', count: 3 }, { key: 'hyn', count: 5 }] },
+    { origin: 'dad', destinations: [{ key: 'hcm', count: 2 }, { key: 'hyn', count: 4 }] },
+    { origin: 'hyn', destinations: [{ key: 'hcm', count: 1 }, { key: 'dad', count: 2 }] },
+    // Exact user-requested edge case: HCM -> 3 lines for Hub B (DAD), 2 for Hub C (HYN).
+    { origin: 'hcm', destinations: [{ key: 'dad', count: 3 }, { key: 'hyn', count: 2 }] }
+  ];
+  const trips: Array<{
+    tripCode: string;
+    origin: HubKey;
+    orderIds: number[];
+    orderCodes: string[];
+    dispatched: boolean;
+  }> = [];
+  const allOrderIds: number[] = [];
+  const roadsideOrderIds: number[] = [];
+  let localHynUserId: number | null = null;
+
+  try {
+    for (const key of ['hcm', 'hyn', 'dad'] as HubKey[]) {
+      if (key === 'hyn') {
+        const login = await request.post(`${API_URL}/auth/email/login`, {
+          data: { email: USER_WAREHOUSE_HYN_NEW.username, password: USER_WAREHOUSE_HYN_NEW.password },
+          timeout: 15_000
+        });
+        const loginText = await login.text();
+        if (login.ok()) {
+          const body = JSON.parse(loginText);
+          hubs.hyn.token = body?.data?.token ?? body?.token;
+        } else if (
+          API_URL.startsWith('http://localhost:') &&
+          JSON.parse(loginText)?.errors?.email === 'notFound'
+        ) {
+          const create = await request.post(`${API_URL}/users`, {
+            headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000,
+            data: {
+              username: USER_WAREHOUSE_HYN_NEW.username,
+              email: 'warehouse_hyn_new.local-e2e@example.test',
+              password: USER_WAREHOUSE_HYN_NEW.password,
+              firstName: 'Warehouse', lastName: 'Hung Yen E2E',
+              role: { id: 4 }, status: { id: 1 }, hub: { id: 3 }
+            }
+          });
+          const createText = await create.text();
+          expect(create.status(), createText).toBe(201);
+          const createBody = JSON.parse(createText);
+          localHynUserId = Number((createBody?.data ?? createBody)?.id);
+          expect(localHynUserId).toBeGreaterThan(0);
+          hubs.hyn.token = await getToken(request, USER_WAREHOUSE_HYN_NEW);
+        } else {
+          throw new Error(`Hưng Yên login failed (${login.status()}): ${loginText}`);
+        }
+      } else {
+        hubs[key].token = await getToken(request, hubs[key].user);
+      }
+      const me = await request.get(`${API_URL}/auth/me`, {
+        headers: { Authorization: `Bearer ${hubs[key].token}` }, timeout: 15_000
+      });
+      expect(me.ok(), `Read ${hubs[key].name} profile: ${me.status()}`).toBeTruthy();
+      const meBody = await me.json();
+      const meData = meBody?.data ?? meBody;
+      expect(meData?.hub?.name).toBe(hubs[key].name);
+      hubs[key].id = Number(meData?.hub?.id);
+      expect(hubs[key].id).toBeGreaterThan(0);
+    }
+
+    for (let tripIndex = 0; tripIndex < sourcePlans.length; tripIndex += 1) {
+      const plan = sourcePlans[tripIndex];
+      const origin = hubs[plan.origin];
+      const orderPlans = plan.destinations.flatMap((destination) =>
+        Array.from({ length: destination.count }, (_, line) => ({
+          destination: destination.key,
+          code: `E2E-169-ROAD-TRIP-${unique}-${tripIndex + 1}-${destination.key.toUpperCase()}-${line + 1}`
+        }))
+      );
+      const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
+        headers: { Authorization: `Bearer ${origin.token}` }, timeout: 15_000,
+        data: {
+          licensePlate: `51C-ROAD-${unique}-${tripIndex + 1}`,
+          driverName: `Tài xế E2E chuyến ${tripIndex + 1}`,
+          receiveDate: new Date().toISOString().slice(0, 10),
+          items: orderPlans.map((order) => ({
+            orderCode: order.code,
+            goodsDescription: `Hàng đi ${hubs[order.destination].name}`,
+            totalQuantity: 1, totalWeight: 2, totalVolume: 0.1,
+            pickupAddress: origin.address,
+            deliveryAddress: hubs[order.destination].address,
+            province: hubs[order.destination].province,
+            initialStatus: 'INBOUND'
+          }))
+        }
+      });
+      expect(intake.ok(), `Create ${origin.name} stock for trip ${tripIndex + 1}: ${intake.status()}`).toBeTruthy();
+      const intakeBody = await intake.json();
+      const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
+      const idByCode = new Map(sourceOrders.map((row: any) => [row.orderCode, Number(row.id)]));
+      expect(idByCode.size).toBe(orderPlans.length);
+      const orderIds = orderPlans.map((order) => {
+        const id = idByCode.get(order.code);
+        expect(id, `Created source order ${order.code}`).toBeGreaterThan(0);
+        return id!;
+      });
+      allOrderIds.push(...orderIds);
+      const items = orderPlans.map((order, index) => ({
+        orderId: orderIds[index], quantityToExport: 1,
+        destinationHubId: hubs[order.destination].id,
+        deliveryMode: 'HUB_L1',
+        deliveryAddress: hubs[order.destination].address,
+        province: hubs[order.destination].province
+      }));
+      const licensePlate = `51H-ROAD-${unique}-${tripIndex + 1}`;
+      const draft = await request.post(`${API_URL}/warehouse/outbound/draft`, {
+        headers: { Authorization: `Bearer ${origin.token}` }, timeout: 15_000,
+        data: { orderIds, items, mode: 'CUSTOMER', licensePlate, driverName: `Tài xế E2E chuyến ${tripIndex + 1}` }
+      });
+      expect(draft.ok(), `Draft trip from ${origin.name}: ${draft.status()}`).toBeTruthy();
+      const draftBody = await draft.json();
+      const tripCode = (draftBody?.data ?? draftBody)?.tripCode as string;
+      expect(tripCode).toMatch(/^SD\d+$/);
+      const trip = { tripCode, origin: plan.origin, orderIds, orderCodes: orderPlans.map((order) => order.code), dispatched: false };
+      trips.push(trip);
+      for (const destination of plan.destinations) {
+        const pending = await request.get(
+          `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode)}`,
+          { headers: { Authorization: `Bearer ${hubs[destination.key].token}` }, timeout: 15_000 }
+        );
+        expect(pending.ok()).toBeTruthy();
+        const body = await pending.json();
+        const envelope = body?.data ?? body;
+        expect(envelope.data ?? envelope).toHaveLength(0);
+      }
+      const dispatch = await request.post(`${API_URL}/warehouse/outbound/confirm`, {
+        headers: { Authorization: `Bearer ${origin.token}` }, timeout: 15_000,
+        data: { draftTripCode: tripCode, mode: 'CUSTOMER', licensePlate, driverName: `Tài xế E2E chuyến ${tripIndex + 1}`, items }
+      });
+      expect(dispatch.ok(), `Dispatch ${tripCode} from ${origin.name}: ${dispatch.status()}`).toBeTruthy();
+      trip.dispatched = true;
+
+      const previousRoadsideCodes: string[] = [];
+      for (let stopIndex = 0; stopIndex < plan.destinations.length; stopIndex += 1) {
+        const destinationPlan = plan.destinations[stopIndex];
+        const destination = hubs[destinationPlan.key];
+        const stopCodes = orderPlans.filter((order) => order.destination === destinationPlan.key).map((order) => order.code);
+        const otherCodes = orderPlans.filter((order) => order.destination !== destinationPlan.key).map((order) => order.code);
+        const expected = await request.get(
+          `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode)}`,
+          { headers: { Authorization: `Bearer ${destination.token}` }, timeout: 15_000 }
+        );
+        expect(expected.ok(), `${destination.name} expected-trip API: ${expected.status()}`).toBeTruthy();
+        const expectedBody = await expected.json();
+        const expectedEnvelope = expectedBody?.data ?? expectedBody;
+        const expectedRows = expectedEnvelope.data ?? expectedEnvelope;
+        expect(expectedRows).toHaveLength(1);
+        expect(expectedRows[0].tripCode).toBe(tripCode);
+
+        await clearSession(page);
+        await loginAs(page, destination.user, FRONTEND_URL);
+        await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+        await page.getByRole('button', { name: /Luân chuyển nội bộ/ }).click();
+        const search = page.getByPlaceholder('Tìm mã chuyến (SD...), biển số xe, tài xế...');
+        await expect(search).toBeVisible();
+        await search.fill(tripCode);
+        await search.press('Enter');
+        const card = page.getByText(tripCode, { exact: true })
+          .locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
+        await expect(card.getByRole('button', { name: 'Chọn chuyến' })).toBeVisible();
+        await card.getByRole('button', { name: 'Chọn chuyến' }).click();
+        await expect(page.getByRole('heading', { name: `Nhập kho · ${destination.name}` })).toBeVisible();
+        const rows = page.getByRole('table').last().locator('tbody tr');
+        await expect(rows).toHaveCount(orderPlans.length + previousRoadsideCodes.length);
+        const hideOtherRows = page.getByRole('switch', { name: 'Ẩn các dòng không thuộc kho này' });
+        await hideOtherRows.click();
+        await expect(hideOtherRows).toHaveAttribute('aria-checked', 'true');
+        await expect(rows).toHaveCount(destinationPlan.count);
+        for (const code of stopCodes) await expect(rows.filter({ hasText: code })).toHaveCount(1);
+        for (const code of otherCodes) await expect(rows.filter({ hasText: code })).toHaveCount(0);
+        for (const code of previousRoadsideCodes) await expect(rows.filter({ hasText: code })).toHaveCount(0);
+
+        const roadsideCode = `E2E-169-ROAD-ADD-${unique}-${tripIndex + 1}-${destinationPlan.key.toUpperCase()}`;
+        await page.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
+        await dialog.getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
+          .fill(`Điểm dọc đường E2E ${origin.name} đến ${destination.name}`);
+        await dialog.getByPlaceholder('Để trống hệ thống tự cấp mã').fill(roadsideCode);
+        await dialog.getByPlaceholder('VD: Thùng linh kiện, Bạt cuộn...')
+          .fill(`Hàng bốc thêm tại tuyến ${tripIndex + 1}`);
+        await dialog.locator('input[type="number"]').nth(0).fill('1');
+        await dialog.getByPlaceholder('VD: Đà Nẵng, Khánh Hòa...').fill(destination.province);
+        if (process.env.E2E_EVIDENCE_DIR) {
+          await mkdir(process.env.E2E_EVIDENCE_DIR, { recursive: true });
+          await page.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-roadside-form.png`), fullPage: true, animations: 'disabled' });
+        }
+        await dialog.getByRole('button', { name: 'Xác nhận bốc thêm đơn về Hub' }).click();
+        await expect(dialog).toBeHidden();
+
+        const manifestBefore = await request.get(
+          `${API_URL}/warehouse/trips/${encodeURIComponent(tripCode)}/manifest`,
+          { headers: { Authorization: `Bearer ${destination.token}` }, timeout: 15_000 }
+        );
+        expect(manifestBefore.ok()).toBeTruthy();
+        const manifestBeforeBody = await manifestBefore.json();
+        const manifestBeforeData = manifestBeforeBody?.data ?? manifestBeforeBody;
+        const roadsideLine = manifestBeforeData.lines.find((line: any) => line.orderCode === roadsideCode);
+        expect(roadsideLine).toBeDefined();
+        expect(roadsideLine.isForCurrentHub).toBe(true);
+        expect(roadsideLine.isReceivedHere).toBe(false);
+        expect(roadsideLine.inTransitQuantity).toBe(1);
+        roadsideOrderIds.push(Number(roadsideLine.id));
+
+        const receive = page.getByRole('button', { name: new RegExp(`Xác nhận nhập kho \\(${destinationPlan.count + 1} dòng\\)`) });
+        await expect(receive).toBeEnabled();
+        if (process.env.E2E_EVIDENCE_DIR) {
+          await page.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-inbound.png`), fullPage: true, animations: 'disabled' });
+        }
+        await receive.click();
+        const receiptDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /Phiếu Nhập Kho/ }) });
+        await expect(receiptDialog).toBeVisible({ timeout: 15_000 });
+        const receiptRows = receiptDialog.getByRole('row');
+        for (const code of [...stopCodes, roadsideCode]) await expect(receiptRows.filter({ hasText: code })).toHaveCount(1);
+        for (const code of [...otherCodes, ...previousRoadsideCodes]) {
+          await expect(receiptRows.filter({ hasText: code })).toHaveCount(0);
+        }
+        if (process.env.E2E_EVIDENCE_DIR) {
+          await page.screenshot({ path: path.join(process.env.E2E_EVIDENCE_DIR, `trip-${tripIndex + 1}-${destinationPlan.key}-receipt.png`), fullPage: true, animations: 'disabled' });
+        }
+
+        const receipt = await request.get(
+          `${API_URL}/warehouse/inbound/receipt-data?tripCode=${encodeURIComponent(tripCode)}`,
+          { headers: { Authorization: `Bearer ${destination.token}` }, timeout: 15_000 }
+        );
+        expect(receipt.ok(), `${destination.name} receipt API: ${receipt.status()}`).toBeTruthy();
+        const receiptBody = await receipt.json();
+        const receiptData = receiptBody?.data ?? receiptBody;
+        expect((receiptData.items ?? []).map((item: any) => item.orderCode).sort())
+          .toEqual([...stopCodes, roadsideCode].sort());
+        const manifestAfter = await request.get(
+          `${API_URL}/warehouse/trips/${encodeURIComponent(tripCode)}/manifest`,
+          { headers: { Authorization: `Bearer ${destination.token}` }, timeout: 15_000 }
+        );
+        expect(manifestAfter.ok()).toBeTruthy();
+        const manifestAfterBody = await manifestAfter.json();
+        const manifestAfterData = manifestAfterBody?.data ?? manifestAfterBody;
+        const receivedAtStop = manifestAfterData.lines
+          .filter((line: any) => line.isReceivedHere && line.hubStatus === 'INBOUND')
+          .map((line: any) => line.orderCode).sort();
+        expect(receivedAtStop).toEqual([...stopCodes, roadsideCode].sort());
+        previousRoadsideCodes.push(roadsideCode);
+      }
+    }
+  } finally {
+    const cleanupErrors: string[] = [];
+    for (const trip of [...trips].reverse()) {
+      try {
+        const cleanup = trip.dispatched
+          ? await request.post(`${API_URL}/warehouse/trips/${encodeURIComponent(trip.tripCode)}/rollback`, {
+              headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000,
+              data: { reason: 'Dọn E2E ba chuyến đa Hub có bốc dọc đường' }
+            })
+          : await request.delete(`${API_URL}/warehouse/outbound/drafts/${encodeURIComponent(trip.tripCode)}`, {
+              headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000
+            });
+        if (!cleanup.ok()) cleanupErrors.push(`trip ${trip.tripCode}: ${cleanup.status()}`);
+      } catch (error) { cleanupErrors.push(`trip ${trip.tripCode}: ${String(error)}`); }
+    }
+    for (const orderId of [...roadsideOrderIds, ...allOrderIds]) {
+      if (!orderId || orderId <= 0) continue;
+      try {
+        const remove = await request.delete(`${API_URL}/orders/${orderId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000
+        });
+        if (!remove.ok() && remove.status() !== 204) cleanupErrors.push(`order ${orderId}: ${remove.status()}`);
+      } catch (error) { cleanupErrors.push(`order ${orderId}: ${String(error)}`); }
+    }
+    if (localHynUserId) {
+      try {
+        const remove = await request.delete(`${API_URL}/users/${localHynUserId}`, {
+          headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000
+        });
+        if (!remove.ok() && remove.status() !== 204) cleanupErrors.push(`temporary HYN account: ${remove.status()}`);
+      } catch (error) { cleanupErrors.push(`temporary HYN account: ${String(error)}`); }
+    }
+    expect(cleanupErrors, 'Clean up all three trips, source orders, roadside orders and temporary account').toEqual([]);
   }
 });
 
