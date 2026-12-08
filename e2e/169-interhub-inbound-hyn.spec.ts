@@ -593,7 +593,7 @@ test('Thủ kho Hưng Yên nhận đúng nhiều chuyến trung chuyển riêng 
       expect(intake.ok(), `Create HCM stock for trip ${tripIndex}: ${intake.status()}`).toBeTruthy();
       const intakeBody = await intake.json();
       const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
-      const orderIds = sourceOrders.map((row: any) => Number(row.id)).filter((id: number) => id > 0);
+      const orderIds: number[] = sourceOrders.map((row: any) => Number(row.id)).filter((id: number) => id > 0);
       expect(orderIds).toHaveLength(2);
       allOrderIds.push(...orderIds);
 
@@ -893,7 +893,7 @@ test('Một chuyến HCM giao hai Hub: Hưng Yên và Đà Nẵng chỉ nhận �
     expect(intake.ok(), `Create HCM stock: ${intake.status()}`).toBeTruthy();
     const intakeBody = await intake.json();
     const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
-    const orderByCode = new Map(sourceOrders.map((row: any) => [row.orderCode, Number(row.id)]));
+    const orderByCode = new Map<string, number>(sourceOrders.map((row: any): [string, number] => [String(row.orderCode), Number(row.id)]));
     expect(orderByCode.size).toBe(4);
     for (const code of [...orderCodes.hyn, ...orderCodes.dad]) {
       const id = orderByCode.get(code);
@@ -1209,7 +1209,7 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
       expect(intake.ok(), `Create ${origin.name} stock for trip ${tripIndex + 1}: ${intake.status()}`).toBeTruthy();
       const intakeBody = await intake.json();
       const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
-      const idByCode = new Map(sourceOrders.map((row: any) => [row.orderCode, Number(row.id)]));
+      const idByCode = new Map<string, number>(sourceOrders.map((row: any): [string, number] => [String(row.orderCode), Number(row.id)]));
       expect(idByCode.size).toBe(orderPlans.length);
       const orderIds = orderPlans.map((order) => {
         const id = idByCode.get(order.code);
