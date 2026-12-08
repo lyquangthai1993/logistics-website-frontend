@@ -2,7 +2,6 @@ import {
   Be_Vietnam_Pro,
   Inter,
   JetBrains_Mono,
-  Merriweather,
   Playfair_Display,
   Playpen_Sans,
   Plus_Jakarta_Sans,
@@ -48,13 +47,6 @@ const fontPlaypenSans = Playpen_Sans({
   variable: '--font-playpen-sans'
 });
 
-// Merriweather: Editorial Serif (Astro Vista theme)
-const fontMerriweather = Merriweather({
-  subsets: ['latin'],
-  weight: ['300', '400', '700'],
-  variable: '--font-merriweather'
-});
-
 // Playfair Display: Elegant Display Serif (Zen theme)
 const fontPlayfairDisplay = Playfair_Display({
   subsets: ['latin', 'vietnamese'],
@@ -68,6 +60,5 @@ export const fontVariables = cn(
   fontPlusJakartaSans.variable,
   fontSourceCodePro.variable,
   fontPlaypenSans.variable,
-  fontMerriweather.variable,
   fontPlayfairDisplay.variable
 );
