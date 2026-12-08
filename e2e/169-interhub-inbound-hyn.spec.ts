@@ -34,6 +34,92 @@ async function getToken(
   return body?.data?.token ?? body?.token;
 }
 
+type NewCompletelyOrderLine = {
+  orderCode: string;
+  goodsDescription: string;
+  totalQuantity: number;
+  totalWeight: number;
+  totalVolume: number;
+  deliveryAddress: string;
+  province: string;
+};
+
+async function createSourceStockViaNewCompletely(
+  page: Page,
+  accessToken: string,
+  lines: NewCompletelyOrderLine[],
+  licensePlate: string
+) {
+  await clearSession(page);
+  await page.context().addCookies([
+    {
+      name: 'access_token',
+      value: accessToken,
+      url: FRONTEND_URL,
+      httpOnly: false,
+      secure: FRONTEND_URL.startsWith('https://'),
+      sameSite: 'Lax'
+    }
+  ]);
+  await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, {
+    waitUntil: 'domcontentloaded'
+  });
+  await page.getByRole('button', { name: 'Tạo đơn nhập mới' }).click();
+  const newCompletelyTab = page.getByRole('button', { name: 'Mới hoàn toàn' });
+  await expect(newCompletelyTab).toBeVisible();
+  await newCompletelyTab.click();
+  await expect(page.getByPlaceholder('VD: 29C-123.45')).toBeVisible();
+  await page.getByPlaceholder('VD: 29C-123.45').fill(licensePlate);
+
+  const rows = page.getByRole('table').last().locator('tbody tr');
+  for (let index = 1; index < lines.length; index += 1) {
+    await page.getByRole('button', { name: 'Thêm 1 dòng đơn mới' }).click();
+  }
+  await expect(rows).toHaveCount(lines.length);
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const row = rows.nth(index);
+    await row.getByPlaceholder('Mã vận đơn').fill(line.orderCode);
+    await row.locator('input').nth(1).fill(line.goodsDescription);
+    await row.getByTestId(`input-quantity-${index}`).fill(String(line.totalQuantity));
+    await row.getByTestId(`input-weight-${index}`).fill(String(line.totalWeight));
+    await row.getByTestId(`input-volume-${index}`).fill(String(line.totalVolume));
+    await row.locator('textarea').nth(1).fill(line.deliveryAddress);
+    const province = row.getByPlaceholder('Tìm tỉnh/thành...');
+    await province.fill(line.province);
+    await province.press('Tab');
+  }
+
+  const responsePromise = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/v1/warehouse/inbound/batch-create') &&
+      response.request().method() === 'POST',
+    { timeout: 15_000 }
+  );
+  await page.getByRole('button', { name: 'Xác nhận nhập kho' }).click();
+  const response = await responsePromise;
+  const responseText = await response.text();
+  expect(
+    response.ok(),
+    `Create stock through Mới hoàn toàn: ${response.status()} ${responseText}`
+  ).toBeTruthy();
+  const envelope = JSON.parse(responseText);
+  const createdOrders = (envelope?.data ?? envelope)?.orders ?? [];
+  expect(createdOrders).toHaveLength(lines.length);
+  for (const line of lines) {
+    expect(
+      createdOrders.some((order: { orderCode?: string }) => order.orderCode === line.orderCode)
+    ).toBeTruthy();
+  }
+
+  const receiptDialog = page.getByRole('dialog');
+  await expect(receiptDialog).toBeVisible();
+  await receiptDialog.getByRole('button', { name: 'Đóng' }).click();
+  await clearSession(page);
+  return createdOrders as Array<{ id: number; orderCode: string }>;
+}
+
 test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và chỉ in hàng đã nhận', async ({
   page,
   request
@@ -126,33 +212,21 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     expect((hynMeBody?.data ?? hynMeBody)?.hub?.name).toBe('Polaris Hub - Hưng Yên');
     expect((hcmMeBody?.data ?? hcmMeBody)?.hub?.name).toBe('Andromeda Hub - HCM');
 
-    const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
-      headers: { Authorization: `Bearer ${hcmToken}` },
-      timeout: 15_000,
-      data: {
-        licensePlate: `51C-${unique}`,
-        driverName: 'Tài xế E2E liên Hub',
-        receiveDate: new Date().toISOString().slice(0, 10),
-        items: originalCodes.map((orderCode) => ({
-          orderCode,
-          goodsDescription: 'Hàng kiểm thử nhận trung chuyển',
-          totalQuantity: 1,
-          totalWeight: 2,
-          totalVolume: 0.1,
-          pickupAddress: 'Andromeda Hub - HCM',
-          deliveryAddress: 'Polaris Hub - Hưng Yên',
-          province: 'Hưng Yên',
-          initialStatus: 'INBOUND'
-        }))
-      }
-    });
-    expect(intake.ok(), `Create HCM stock: ${intake.status()}`).toBeTruthy();
-    const intakeBody = await intake.json();
-    const intakeData = intakeBody?.data ?? intakeBody;
-    const sourceOrders = intakeData.orders ?? intakeData.items ?? [];
-    createdOrderIds.push(
-      ...sourceOrders.map((row: any) => Number(row.id)).filter((id: number) => id > 0)
+    const sourceOrders = await createSourceStockViaNewCompletely(
+      page,
+      hcmToken,
+      originalCodes.map((orderCode) => ({
+        orderCode,
+        goodsDescription: 'Hàng kiểm thử nhận trung chuyển',
+        totalQuantity: 1,
+        totalWeight: 2,
+        totalVolume: 0.1,
+        deliveryAddress: 'Polaris Hub - Hưng Yên',
+        province: 'Hưng Yên'
+      })),
+      `51C-${unique}`
     );
+    createdOrderIds.push(...sourceOrders.map((order) => Number(order.id)));
     expect(createdOrderIds).toHaveLength(3);
 
     const draft = await request.post(`${API_URL}/warehouse/outbound/draft`, {
@@ -240,7 +314,7 @@ test('Hub Hưng Yên nhập chuyến liên Hub như phiếu nhập thường và
     await capture('03-luoi-kiem-dem-hang-ve-hub.png');
     await page.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
     const appendDialog = page.getByRole('dialog');
-    await expect(appendDialog.getByText(/Thêm hàng bốc dọc đường vào phiếu nhập/)).toBeVisible();
+    await expect(appendDialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
     await capture('04-form-boc-hang-doc-duong.png');
     await appendDialog
       .getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
@@ -572,30 +646,21 @@ test('Thủ kho Hưng Yên nhận đúng nhiều chuyến trung chuyển riêng 
       const orderCodes = [1, 2].map(
         (rowIndex) => `E2E-169-MULTI-${unique}-${tripIndex}-${rowIndex}`
       );
-      const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
-        headers: { Authorization: `Bearer ${hcmToken}` },
-        timeout: 15_000,
-        data: {
-          licensePlate: `51C-MULTI-${unique}-${tripIndex}`,
-          driverName: 'Tài xế E2E nhiều chuyến trung chuyển',
-          receiveDate: new Date().toISOString().slice(0, 10),
-          items: orderCodes.map((orderCode) => ({
-            orderCode,
-            goodsDescription: `Hàng kiểm thử chuyến trung chuyển ${tripIndex}`,
-            totalQuantity: 1,
-            totalWeight: 1.5,
-            totalVolume: 0.05,
-            pickupAddress: 'Andromeda Hub - HCM',
-            deliveryAddress: 'Polaris Hub - Hưng Yên',
-            province: 'Hưng Yên',
-            initialStatus: 'INBOUND'
-          }))
-        }
-      });
-      expect(intake.ok(), `Create HCM stock for trip ${tripIndex}: ${intake.status()}`).toBeTruthy();
-      const intakeBody = await intake.json();
-      const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
-      const orderIds: number[] = sourceOrders.map((row: any) => Number(row.id)).filter((id: number) => id > 0);
+      const sourceOrders = await createSourceStockViaNewCompletely(
+        page,
+        hcmToken,
+        orderCodes.map((orderCode) => ({
+          orderCode,
+          goodsDescription: `Hàng kiểm thử chuyến trung chuyển ${tripIndex}`,
+          totalQuantity: 1,
+          totalWeight: 1.5,
+          totalVolume: 0.05,
+          deliveryAddress: 'Polaris Hub - Hưng Yên',
+          province: 'Hưng Yên'
+        })),
+        `51C-MULTI-${unique}-${tripIndex}`
+      );
+      const orderIds = sourceOrders.map((order) => Number(order.id));
       expect(orderIds).toHaveLength(2);
       allOrderIds.push(...orderIds);
 
@@ -872,29 +937,31 @@ test('Một chuyến HCM giao hai Hub: Hưng Yên và Đà Nẵng chỉ nhận �
     expect(dadHubId).toBeGreaterThan(0);
     expect(dadHubId).not.toBe(hynHubId);
 
-    const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
-      headers: { Authorization: `Bearer ${hcmToken}` },
-      timeout: 15_000,
-      data: {
-        licensePlate: `51C-CROSS-${unique}`,
-        driverName: 'Tài xế E2E chuyến hai Hub',
-        receiveDate: new Date().toISOString().slice(0, 10),
-        items: [...orderCodes.hyn, ...orderCodes.dad].map((orderCode) => ({
+    const sourceOrders = await createSourceStockViaNewCompletely(
+      page,
+      hcmToken,
+      [
+        ...orderCodes.hyn.map((orderCode) => ({
           orderCode,
           goodsDescription: 'Hàng kiểm thử chuyến giao nhiều Hub',
           totalQuantity: 1,
           totalWeight: 2,
           totalVolume: 0.1,
-          pickupAddress: 'Andromeda Hub - HCM',
-          deliveryAddress: 'Kiểm thử liên Hub',
-          province: 'Hưng Yên',
-          initialStatus: 'INBOUND'
+          deliveryAddress: 'Polaris Hub - Hưng Yên',
+          province: 'Hưng Yên'
+        })),
+        ...orderCodes.dad.map((orderCode) => ({
+          orderCode,
+          goodsDescription: 'Hàng kiểm thử chuyến giao nhiều Hub',
+          totalQuantity: 1,
+          totalWeight: 2,
+          totalVolume: 0.1,
+          deliveryAddress: 'Magellan Hub - Đà Nẵng',
+          province: 'Đà Nẵng'
         }))
-      }
-    });
-    expect(intake.ok(), `Create HCM stock: ${intake.status()}`).toBeTruthy();
-    const intakeBody = await intake.json();
-    const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
+      ],
+      `51C-CROSS-${unique}`
+    );
     const orderByCode = new Map<string, number>(sourceOrders.map((row: any): [string, number] => [String(row.orderCode), Number(row.id)]));
     expect(orderByCode.size).toBe(4);
     for (const code of [...orderCodes.hyn, ...orderCodes.dad]) {
@@ -1191,26 +1258,20 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
           code: `E2E-169-ROAD-TRIP-${unique}-${tripIndex + 1}-${destination.key.toUpperCase()}-${line + 1}`
         }))
       );
-      const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
-        headers: { Authorization: `Bearer ${origin.token}` }, timeout: 15_000,
-        data: {
-          licensePlate: `51C-ROAD-${unique}-${tripIndex + 1}`,
-          driverName: `Tài xế E2E chuyến ${tripIndex + 1}`,
-          receiveDate: new Date().toISOString().slice(0, 10),
-          items: orderPlans.map((order) => ({
-            orderCode: order.code,
-            goodsDescription: `Hàng đi ${hubs[order.destination].name}`,
-            totalQuantity: 1, totalWeight: 2, totalVolume: 0.1,
-            pickupAddress: origin.address,
-            deliveryAddress: hubs[order.destination].address,
-            province: hubs[order.destination].province,
-            initialStatus: 'INBOUND'
-          }))
-        }
-      });
-      expect(intake.ok(), `Create ${origin.name} stock for trip ${tripIndex + 1}: ${intake.status()}`).toBeTruthy();
-      const intakeBody = await intake.json();
-      const sourceOrders = (intakeBody?.data ?? intakeBody).orders ?? [];
+      const sourceOrders = await createSourceStockViaNewCompletely(
+        page,
+        origin.token!,
+        orderPlans.map((order) => ({
+          orderCode: order.code,
+          goodsDescription: `Hàng đi ${hubs[order.destination].name}`,
+          totalQuantity: 1,
+          totalWeight: 2,
+          totalVolume: 0.1,
+          deliveryAddress: hubs[order.destination].address,
+          province: hubs[order.destination].province
+        })),
+        `51C-ROAD-${unique}-${tripIndex + 1}`
+      );
       const idByCode = new Map<string, number>(sourceOrders.map((row: any): [string, number] => [String(row.orderCode), Number(row.id)]));
       expect(idByCode.size).toBe(orderPlans.length);
       const orderIds = orderPlans.map((order) => {
@@ -1321,7 +1382,7 @@ test('Nhiều chuyến liên Hub: mỗi thủ kho bốc dọc đường và nh�
         const roadsideCode = `E2E-169-ROAD-ADD-${unique}-${tripIndex + 1}-${destinationPlan.key.toUpperCase()}`;
         await activePage.getByRole('button', { name: /Bốc thêm đơn dọc đường về Hub/ }).click();
         const dialog = activePage.getByRole('dialog');
-        await expect(dialog.getByText(/Thêm hàng bốc dọc đường vào phiếu nhập/)).toBeVisible();
+        await expect(dialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
         await captureStopStep(tripIndex + 1, destinationPlan.key, 'roadside-form-open');
         await dialog.getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
           .fill(`Điểm dọc đường E2E ${origin.name} đến ${destination.name}`);
@@ -1483,30 +1544,20 @@ test('Xe Bo Phú Yên chỉ thấy chuyến dự kiến sau khi HCM xuất và �
     pyUserId = Number((userBody?.data ?? userBody)?.id);
     expect(pyUserId).toBeGreaterThan(0);
 
-    const intake = await request.post(`${API_URL}/warehouse/inbound/batch-create`, {
-      headers: { Authorization: `Bearer ${hcmToken}` },
-      timeout: 15_000,
-      data: {
-        licensePlate: `51C-PY-${unique}`,
-        driverName: 'Tài xế E2E Phú Yên',
-        receiveDate: new Date().toISOString().slice(0, 10),
-        items: sourceCodes.map((orderCode, index) => ({
-          orderCode,
-          goodsDescription: 'Hàng luân chuyển liên Hub',
-          totalQuantity: 2,
-          totalWeight: 4,
-          totalVolume: 0.2,
-          pickupAddress: 'Andromeda Hub - HCM',
-          deliveryAddress: index === 0 ? 'Xe Bo Phú Yên' : 'Polaris Hub - Hưng Yên',
-          destinationHubId: index === 0 ? 39 : 3,
-          province: index === 0 ? 'Phú Yên' : 'Hưng Yên',
-          initialStatus: 'INBOUND'
-        }))
-      }
-    });
-    expect(intake.ok(), `Create source order: ${intake.status()}`).toBeTruthy();
-    const intakeBody = await intake.json();
-    const sourceRows = (intakeBody?.data ?? intakeBody).orders ?? [];
+    const sourceRows = await createSourceStockViaNewCompletely(
+      page,
+      hcmToken,
+      sourceCodes.map((orderCode, index) => ({
+        orderCode,
+        goodsDescription: 'Hàng luân chuyển liên Hub',
+        totalQuantity: 2,
+        totalWeight: 4,
+        totalVolume: 0.2,
+        deliveryAddress: index === 0 ? 'Xe Bo Phú Yên' : 'Polaris Hub - Hưng Yên',
+        province: index === 0 ? 'Phú Yên' : 'Hưng Yên'
+      })),
+      `51C-PY-${unique}`
+    );
     sourceOrderIds.push(...sourceRows.map((row: any) => Number(row.id)).filter((id: number) => id > 0));
     expect(sourceOrderIds).toHaveLength(2);
 
@@ -1603,7 +1654,7 @@ test('Xe Bo Phú Yên chỉ thấy chuyến dự kiến sau khi HCM xuất và �
     await roadPickupButton.click();
 
     const appendDialog = page.getByRole('dialog');
-    await expect(appendDialog.getByText(/Thêm hàng bốc dọc đường vào phiếu nhập/)).toBeVisible();
+    await expect(appendDialog.getByText(/Bốc thêm đơn dọc đường chở về nhập/)).toBeVisible();
     await capture('11-form-boc-doc-duong-phu-yen.png');
     await appendDialog
       .getByPlaceholder('VD: Ngã 3 Trị An, Đồng Nai...')
