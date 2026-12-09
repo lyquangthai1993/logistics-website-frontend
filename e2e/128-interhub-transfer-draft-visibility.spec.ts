@@ -1,20 +1,10 @@
 import { test, expect } from '@playwright/test';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import {
-  loginAs,
   USER_ADMIN,
-  USER_WAREHOUSE_HCM,
-  USER_WAREHOUSE_HYN
+  USER_WAREHOUSE_HCM
 } from './helpers/auth';
 
-const FRONTEND_URL =
-  process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
 const API_URL = process.env.API_URL ?? 'http://localhost:4001/api/v1';
-const EVIDENCE_DIR = path.resolve(
-  __dirname,
-  '../../feedbacks/feedback_11_28_task_128_interhub_draft_visibility'
-);
 
 async function login(
   request: import('@playwright/test').APIRequestContext,
@@ -29,14 +19,21 @@ async function login(
   return json?.data?.token ?? json?.token;
 }
 
-test('Hub nhận chỉ thấy trip luân chuyển sau khi Hub nguồn xác nhận xuất', async ({
-  page,
+test('Hub nhận ẩn trip luân chuyển cả trước và sau khi Hub nguồn xác nhận xuất', async ({
   request
 }) => {
   test.setTimeout(90_000);
   const hcmToken = await login(request, USER_WAREHOUSE_HCM.email);
-  const hynToken = await login(request, USER_WAREHOUSE_HYN.email);
+  const hynToken = await login(request, 'warehouse_hyn_new');
   const adminToken = await login(request, USER_ADMIN.email);
+  const meResponse = await request.get(`${API_URL}/auth/me`, {
+    headers: { Authorization: `Bearer ${hynToken}` },
+    timeout: 15_000
+  });
+  expect(meResponse.status()).toBe(200);
+  const meJson = await meResponse.json();
+  const hynHubId = Number((meJson?.data ?? meJson)?.hub?.id);
+  expect(hynHubId).toBeGreaterThan(0);
   const unique = Date.now().toString().slice(-8);
   let tripCode: string | null = null;
   let orderId: number | null = null;
@@ -80,7 +77,7 @@ test('Hub nhận chỉ thấy trip luân chuyển sau khi Hub nguồn xác nhậ
           {
             orderId,
             quantityToExport: 1,
-            destinationHubId: 3,
+            destinationHubId: hynHubId,
             deliveryMode: 'HUB_L1',
             deliveryAddress: 'Polaris Hub - Hưng Yên',
             province: 'Hưng Yên'
@@ -122,7 +119,7 @@ test('Hub nhận chỉ thấy trip luân chuyển sau khi Hub nguồn xác nhậ
           {
             orderId,
             quantityToExport: 1,
-            destinationHubId: 3,
+            destinationHubId: hynHubId,
             deliveryMode: 'HUB_L1',
             deliveryAddress: 'Polaris Hub - Hưng Yên',
             province: 'Hưng Yên'
@@ -140,28 +137,26 @@ test('Hub nhận chỉ thấy trip luân chuyển sau khi Hub nguồn xác nhậ
     expect(afterConfirm.ok()).toBeTruthy();
     const afterJson = await afterConfirm.json();
     const afterRows = afterJson?.data ?? afterJson;
-    const visibleTrip = (Array.isArray(afterRows) ? afterRows : []).find(
-      (row: any) => row.tripCode === tripCode
-    );
-    expect(visibleTrip, 'Trip phải được trả về cho Hub Hưng Yên sau xác nhận').toBeDefined();
-    expect(visibleTrip.status).toBe('PENDING');
+    expect(
+      (Array.isArray(afterRows) ? afterRows : []).some(
+        (row: any) => row.tripCode === tripCode
+      ),
+      'Thủ kho Hub nhận không được thấy trip luân chuyển đã xuất'
+    ).toBe(false);
 
-    await loginAs(page, USER_WAREHOUSE_HYN, FRONTEND_URL);
-    await page.goto(`${FRONTEND_URL}/dashboard/warehouse/inbound`, {
-      waitUntil: 'domcontentloaded'
-    });
-    const tripSearch = page.getByPlaceholder('Tìm mã chuyến, xe, tài xế, mã đơn...');
-    await expect(tripSearch).toBeVisible();
-    await tripSearch.fill(tripCode!);
-    await tripSearch.press('Enter');
-    const tripRow = page.locator('table tbody tr').filter({ hasText: tripCode! });
-    await expect(tripRow).toHaveCount(1, { timeout: 15_000 });
-    await expect(tripRow.first()).toContainText(tripCode!);
-    fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
-    await page.screenshot({
-      path: path.join(EVIDENCE_DIR, 'screenshot_01_hyn_confirmed_trip_verified.png'),
-      fullPage: true
-    });
+    const adminAudit = await request.get(
+      `${API_URL}/warehouse/inbound-trips?search=${encodeURIComponent(tripCode!)}&hubId=${hynHubId}`,
+      { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000 }
+    );
+    expect(adminAudit.status()).toBe(200);
+    const adminJson = await adminAudit.json();
+    const adminRows = adminJson?.data ?? adminJson;
+    expect(
+      (Array.isArray(adminRows) ? adminRows : []).some(
+        (row: any) => row.tripCode === tripCode
+      ),
+      'Super Admin vẫn xem được chuyến trong màn hình kiểm tra'
+    ).toBe(true);
   } finally {
     if (tripCode && confirmed) {
       const rollback = await request.post(
