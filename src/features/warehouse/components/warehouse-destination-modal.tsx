@@ -28,6 +28,7 @@ export interface WarehouseDestinationModalProps {
   originalAddress?: string;
   currentAddress?: string;
   disabled?: boolean;
+  allowLevel1?: boolean;
   level1Hubs: HubOption[];
   level2XeBoHubs: HubOption[];
 }
@@ -42,6 +43,7 @@ export function WarehouseDestinationModal({
   originalAddress,
   currentAddress,
   disabled = false,
+  allowLevel1 = true,
   level1Hubs = [],
   level2XeBoHubs = []
 }: WarehouseDestinationModalProps) {
@@ -52,16 +54,17 @@ export function WarehouseDestinationModal({
   useEffect(() => {
     if (isOpen) {
       setSearch('');
-      setFilterTab('ALL');
+      setFilterTab(allowLevel1 ? 'ALL' : 'L2');
       setTimeout(() => {
         searchInputRef.current?.focus();
       }, 80);
     }
-  }, [isOpen]);
+  }, [allowLevel1, isOpen]);
 
   const q = search.toLowerCase().trim();
 
-  const filteredL1 = level1Hubs.filter(
+  // User request: 2026-12-09 09:17 (Asia/Saigon) — hide Level 1 hub choices in outbound delivery-address selection.
+  const filteredL1 = (allowLevel1 ? level1Hubs : []).filter(
     (h) =>
       !q ||
       h.name.toLowerCase().includes(q) ||
@@ -80,6 +83,9 @@ export function WarehouseDestinationModal({
   );
 
   const totalResults = filteredL1.length + filteredL2.length;
+  const searchPlaceholder = allowLevel1
+    ? 'Tìm kiếm Cấp 1 • Hub Chính hoặc Cấp 2 • Trạm Xe Bo (tên kho, mã, tỉnh thành, địa chỉ)...'
+    : 'Tìm kiếm Cấp 2 • Trạm Xe Bo (tên trạm, mã, tỉnh thành, địa chỉ)...';
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -96,7 +102,9 @@ export function WarehouseDestinationModal({
             <div>
               <div className='flex items-center gap-2'>
                 <h2 className='text-xs font-bold text-slate-900 dark:text-slate-100'>
-                  Chọn Đích Xuất Kho (Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo)
+                  {allowLevel1
+                    ? 'Chọn Đích Xuất Kho (Cấp 1 • Hub Chính / Cấp 2 • Trạm Xe Bo)'
+                    : 'Chọn Trạm Xe Bo'}
                 </h2>
                 {orderCode && (
                   <Badge
@@ -108,8 +116,9 @@ export function WarehouseDestinationModal({
                 )}
               </div>
               <p className='text-[10px] text-slate-500 dark:text-slate-400'>
-                Chọn kho đích Cấp 1 • Hub Chính hoặc Cấp 2 • Trạm Xe Bo. Địa chỉ giao khách hàng gốc
-                sẽ được lưu giữ nguyên vẹn.
+                {allowLevel1
+                  ? 'Chọn kho đích Cấp 1 • Hub Chính hoặc Cấp 2 • Trạm Xe Bo. Địa chỉ giao khách hàng gốc sẽ được lưu giữ nguyên vẹn.'
+                  : 'Chọn trạm nhận hàng cho chặng giao cuối. Địa chỉ giao khách hàng gốc vẫn được lưu giữ nguyên vẹn.'}
               </p>
             </div>
           </div>
@@ -132,7 +141,7 @@ export function WarehouseDestinationModal({
               type='text'
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder='Tìm kiếm Cấp 1 • Hub Chính hoặc Cấp 2 • Trạm Xe Bo (tên kho, mã, tỉnh thành, địa chỉ)...'
+              placeholder={searchPlaceholder}
               className='h-8 pl-8 pr-7 text-xs bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800'
             />
             {search && (
@@ -159,19 +168,21 @@ export function WarehouseDestinationModal({
             >
               Tất cả ({totalResults})
             </button>
-            <button
-              type='button'
-              onClick={() => setFilterTab('L1')}
-              className={cn(
-                'px-2 py-1 rounded text-[10px] font-semibold transition-colors flex items-center gap-1',
-                filterTab === 'L1'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40'
-              )}
-            >
-              <IconBuildingWarehouse className='h-3 w-3' />
-              Cấp 1 • Hub Chính ({filteredL1.length})
-            </button>
+            {allowLevel1 && (
+              <button
+                type='button'
+                onClick={() => setFilterTab('L1')}
+                className={cn(
+                  'px-2 py-1 rounded text-[10px] font-semibold transition-colors flex items-center gap-1',
+                  filterTab === 'L1'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40'
+                )}
+              >
+                <IconBuildingWarehouse className='h-3 w-3' />
+                Cấp 1 • Hub Chính ({filteredL1.length})
+              </button>
+            )}
             <button
               type='button'
               onClick={() => setFilterTab('L2')}
@@ -204,7 +215,9 @@ export function WarehouseDestinationModal({
             <div className='py-8 text-center text-slate-400 dark:text-slate-500 space-y-1'>
               <IconBuildingWarehouse className='h-8 w-8 mx-auto text-slate-300 dark:text-slate-600' />
               <div className='text-xs font-medium'>
-                Không tìm thấy Cấp 1 • Hub Chính hoặc Cấp 2 • Trạm Xe Bo nào phù hợp với từ khóa
+                {allowLevel1
+                  ? 'Không tìm thấy Cấp 1 • Hub Chính hoặc Cấp 2 • Trạm Xe Bo nào phù hợp với từ khóa'
+                  : 'Không tìm thấy Trạm Xe Bo nào phù hợp với từ khóa'}{' '}
                 &ldquo;{search}&rdquo;
               </div>
               <div className='text-[10px]'>
@@ -214,80 +227,82 @@ export function WarehouseDestinationModal({
           ) : (
             <>
               {/* Section 1: Level 1 Hubs */}
-              {(filterTab === 'ALL' || filterTab === 'L1') && filteredL1.length > 0 && (
-                <div className='space-y-1.5'>
-                  <div className='flex items-center justify-between px-1'>
-                    <div className='flex items-center gap-1.5'>
-                      <span className='font-bold text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white uppercase tracking-wider'>
-                        1. Cấp 1 • Hub Chính
-                      </span>
-                      <span className='text-[10px] text-slate-500 dark:text-slate-400'>
-                        (Kho trung tâm tiếp nhận &amp; trung chuyển liên vùng)
+              {allowLevel1 &&
+                (filterTab === 'ALL' || filterTab === 'L1') &&
+                filteredL1.length > 0 && (
+                  <div className='space-y-1.5'>
+                    <div className='flex items-center justify-between px-1'>
+                      <div className='flex items-center gap-1.5'>
+                        <span className='font-bold text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white uppercase tracking-wider'>
+                          1. Cấp 1 • Hub Chính
+                        </span>
+                        <span className='text-[10px] text-slate-500 dark:text-slate-400'>
+                          (Kho trung tâm tiếp nhận &amp; trung chuyển liên vùng)
+                        </span>
+                      </div>
+                      <span className='text-[10px] text-blue-600 dark:text-blue-400 font-semibold'>
+                        {filteredL1.length} Hub
                       </span>
                     </div>
-                    <span className='text-[10px] text-blue-600 dark:text-blue-400 font-semibold'>
-                      {filteredL1.length} Hub
-                    </span>
-                  </div>
 
-                  <div className='grid grid-cols-1 md:grid-cols-2 gap-1.5'>
-                    {filteredL1.map((hub) => {
-                      const isSelected = selectedHubId === hub.id;
-                      return (
-                        <div
-                          key={hub.id}
-                          role='button'
-                          tabIndex={disabled ? -1 : 0}
-                          onClick={() => {
-                            if (disabled) return;
-                            onSelect(hub);
-                            onClose();
-                          }}
-                          onKeyDown={(e) => {
-                            if (disabled) return;
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
+                    <div className='grid grid-cols-1 md:grid-cols-2 gap-1.5'>
+                      {filteredL1.map((hub) => {
+                        const isSelected = selectedHubId === hub.id;
+                        return (
+                          <div
+                            key={hub.id}
+                            role='button'
+                            tabIndex={disabled ? -1 : 0}
+                            onClick={() => {
+                              if (disabled) return;
                               onSelect(hub);
                               onClose();
-                            }
-                          }}
-                          className={cn(
-                            'p-2 rounded-md border text-left transition-all space-y-1 bg-white dark:bg-slate-900',
-                            disabled ? 'cursor-not-allowed opacity-75' : 'cursor-pointer',
-                            isSelected
-                              ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 ring-1 ring-blue-500 shadow-xs'
-                              : 'border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/40 dark:hover:bg-slate-800/80'
-                          )}
-                        >
-                          <div className='flex items-start justify-between gap-1'>
-                            <div className='flex items-center gap-1.5'>
-                              <span className='font-mono font-bold text-[10px] px-1 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-300'>
-                                {hub.code}
-                              </span>
-                              <span className='font-bold text-xs text-slate-900 dark:text-slate-100'>
-                                {hub.name}
-                              </span>
-                            </div>
-                            {isSelected && (
-                              <Badge className='bg-blue-600 text-white text-[9px] px-1.5 py-0 flex items-center gap-0.5 shrink-0'>
-                                <IconCheck className='h-3 w-3' /> Đang chọn
-                              </Badge>
+                            }}
+                            onKeyDown={(e) => {
+                              if (disabled) return;
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                onSelect(hub);
+                                onClose();
+                              }
+                            }}
+                            className={cn(
+                              'p-2 rounded-md border text-left transition-all space-y-1 bg-white dark:bg-slate-900',
+                              disabled ? 'cursor-not-allowed opacity-75' : 'cursor-pointer',
+                              isSelected
+                                ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/40 ring-1 ring-blue-500 shadow-xs'
+                                : 'border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/40 dark:hover:bg-slate-800/80'
                             )}
-                          </div>
+                          >
+                            <div className='flex items-start justify-between gap-1'>
+                              <div className='flex items-center gap-1.5'>
+                                <span className='font-mono font-bold text-[10px] px-1 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-300'>
+                                  {hub.code}
+                                </span>
+                                <span className='font-bold text-xs text-slate-900 dark:text-slate-100'>
+                                  {hub.name}
+                                </span>
+                              </div>
+                              {isSelected && (
+                                <Badge className='bg-blue-600 text-white text-[9px] px-1.5 py-0 flex items-center gap-0.5 shrink-0'>
+                                  <IconCheck className='h-3 w-3' /> Đang chọn
+                                </Badge>
+                              )}
+                            </div>
 
-                          <div className='flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400'>
-                            <IconMapPin className='h-3 w-3 text-blue-500 shrink-0' />
-                            <span className='font-medium text-slate-700 dark:text-slate-300'>
-                              {hub.city}
-                            </span>
-                            {hub.address && <span className='truncate'>· {hub.address}</span>}
+                            <div className='flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400'>
+                              <IconMapPin className='h-3 w-3 text-blue-500 shrink-0' />
+                              <span className='font-medium text-slate-700 dark:text-slate-300'>
+                                {hub.city}
+                              </span>
+                              {hub.address && <span className='truncate'>· {hub.address}</span>}
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               {/* Section 2: Level 2 Xe Bo Hubs */}
               {(filterTab === 'ALL' || filterTab === 'L2') && filteredL2.length > 0 && (
