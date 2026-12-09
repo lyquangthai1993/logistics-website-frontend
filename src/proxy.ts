@@ -6,6 +6,7 @@ const publicRoutes = ['/auth/sign-in', '/auth/forgot-password', '/auth/reset-pas
 
 const roleRouteMap: Record<string, string[]> = {
   '/dashboard/admin/cronjobs': ['SUPER_ADMIN'],
+  '/dashboard/admin/hub-transit-routes': ['SUPER_ADMIN'],
   '/dashboard/admin/hubs': ['SUPER_ADMIN'],
   '/dashboard/admin/reports': ['SUPER_ADMIN', 'REPORT_VIEWER'],
   '/dashboard/admin': ['SUPER_ADMIN'],

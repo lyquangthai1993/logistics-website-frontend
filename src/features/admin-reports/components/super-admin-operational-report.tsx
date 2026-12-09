@@ -672,7 +672,6 @@ export function AdminReportHeaderAndKpis() {
                 value={selectedHubId}
                 onChange={(val) => setSelectedHubId(val)}
                 reportScope
-                restrictedHubCodes={["HUB-HCM-01", "HUB-HYN-02"]}
               />
 
               <div

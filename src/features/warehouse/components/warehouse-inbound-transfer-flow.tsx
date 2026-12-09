@@ -18,6 +18,7 @@ import {
   IconLock,
   IconPackage,
   IconCheck,
+  IconPlus,
   IconUser
 } from '@tabler/icons-react';
 import { useAuthStore } from '@/stores/use-auth-store';
@@ -27,6 +28,8 @@ import { formatApiError, showApiErrorToast } from '@/lib/api-error';
 import { formatWeight } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { tripManifestKeys, useTripManifestQuery } from '../api/trip-manifest';
+import { WarehouseEditableGrid, type WarehouseRowItem } from './warehouse-editable-grid';
+import { WarehouseAppendOrderModal } from './warehouse-append-order-modal';
 import {
   WarehouseTripTallyTable,
   buildInitialTallyState,
@@ -108,6 +111,8 @@ export function WarehouseInboundTransferFlow({
   // Bước 2: kiểm đếm theo bảng kê chuyến
   const [tally, setTally] = useState<TallyState>({});
   const [hideOtherHubs, setHideOtherHubs] = useState(false);
+  const [inboundRows, setInboundRows] = useState<WarehouseRowItem[]>([]);
+  const [isAppendRoadsideModalOpen, setIsAppendRoadsideModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
@@ -168,6 +173,54 @@ export function WarehouseInboundTransferFlow({
     if (manifest) setTally(buildInitialTallyState(manifest.lines));
   }, [manifest]);
 
+  const currentStop = manifest?.stops.find((stop) => stop.hubId === manifest.currentHubId);
+  const hasPendingDownstreamStop = Boolean(
+    currentStop &&
+    manifest?.stops.some(
+      (stop) => stop.stopSequence > currentStop.stopSequence && stop.status === 'PENDING'
+    )
+  );
+  const useRegularInboundRows = Boolean(
+    manifest?.isTransfer &&
+    !hasPendingDownstreamStop &&
+    manifest.lines
+      .filter((line) => !line.isReceivedHere)
+      .every((line) => line.isForCurrentHub && line.deliveryMode !== 'DIRECT_CUSTOMER')
+  );
+
+  useEffect(() => {
+    if (!manifest || !useRegularInboundRows) {
+      setInboundRows([]);
+      return;
+    }
+    setInboundRows(
+      manifest.lines
+        .filter((line) => line.isForCurrentHub && line.deliveryMode !== 'DIRECT_CUSTOMER')
+        .map((line) => ({
+          id: line.id,
+          isExistingOrder: line.isContractLocked,
+          isForCurrentHub: true,
+          isReceivedInTrip: line.isReceivedHere,
+          expectedQuantity: expectedForLine(line),
+          orderCode: line.orderCode,
+          pickupAddress: line.pickupAddress || '',
+          goodsDescription: line.goodsDescription || '',
+          totalQuantity: expectedForLine(line),
+          totalWeight: Number(line.totalWeight) || 0,
+          totalVolume: Number(line.totalVolume) || 0,
+          deliveryMode: line.deliveryMode === 'XE_BO' ? 'XE_BO' : 'HUB_L1',
+          deliveryAddress: line.deliveryAddress || line.destinationHub || '',
+          originalDeliveryAddress: line.originalDeliveryAddress || line.deliveryAddress || '',
+          destinationHubId: line.destinationHubId || null,
+          destinationHub: line.destinationHubEntity || null,
+          province: line.province || '',
+          accompanyingDocs: line.accompanyingDocs || '',
+          notes: line.notes || '',
+          status: line.hubStatus || line.status
+        }))
+    );
+  }, [manifest, useRegularInboundRows]);
+
   const handleSelectTrip = (trip: InboundTripItem) => {
     setSelectedTrip(trip);
     setTally({});
@@ -186,6 +239,100 @@ export function WarehouseInboundTransferFlow({
     !manifest.currentHubId ||
     manifest.currentHubStatus === 'COMPLETED' ||
     pendingLines.length === 0;
+  const canAppendRoadsideOrder = Boolean(
+    manifest?.isTransfer && manifest.currentHubId && !isReadOnly
+  );
+
+  const handleSubmitRegularInbound = async () => {
+    if (!manifest || !selectedTrip) return;
+    const rowsToReceive = inboundRows.filter(
+      (row) => !row.isReceivedInTrip && (row.orderCode.trim() || row.id)
+    );
+    if (rowsToReceive.length === 0) {
+      toast.error('Vui lòng giữ lại hoặc thêm ít nhất một dòng hàng để nhập kho.');
+      return;
+    }
+    const licensePlate = (manifest.licensePlate || selectedTrip.vehicleLicensePlate || '').trim();
+    if (!licensePlate) {
+      toast.error('Chuyến xe chưa có biển số, vui lòng liên hệ điều phối để cập nhật!');
+      return;
+    }
+    for (const [index, row] of rowsToReceive.entries()) {
+      if (!row.orderCode.trim()) {
+        toast.error(`Dòng số ${index + 1} chưa có mã vận đơn.`);
+        return;
+      }
+      if (!Number.isFinite(Number(row.totalQuantity)) || Number(row.totalQuantity) <= 0) {
+        toast.error(`Đơn ${row.orderCode}: Số kiện thực nhận phải lớn hơn 0.`);
+        return;
+      }
+      if (!row.id && !row.province?.trim()) {
+        toast.error(`Đơn ${row.orderCode}: Vui lòng chọn tỉnh/thành phố.`);
+        return;
+      }
+    }
+
+    setIsSubmitting(true);
+    const token = tokenManager.getAccessToken();
+    try {
+      const response = await fetch('/api/v1/warehouse/inbound/confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          tripCode: manifest.tripCode,
+          licensePlate: licensePlate.toUpperCase(),
+          driverName: (manifest.driverName || selectedTrip.driverName || '').trim() || undefined,
+          targetStatus: 'INBOUND',
+          orders: rowsToReceive.map((row) => ({
+            ...(row.id ? { id: row.id } : {}),
+            orderCode: row.orderCode.trim().toUpperCase(),
+            actualQuantity: Number(row.totalQuantity),
+            ...(row.expectedQuantity != null
+              ? { expectedQuantity: Number(row.expectedQuantity) }
+              : {}),
+            ...(!row.id ? { totalQuantity: Number(row.totalQuantity) } : {}),
+            totalWeight: Number(row.totalWeight) || 0,
+            totalVolume: Number(row.totalVolume) || 0,
+            pickupAddress: row.pickupAddress?.trim() || currentHubName,
+            deliveryAddress: row.deliveryAddress?.trim() || currentHubName,
+            ...(row.province?.trim() ? { province: row.province.trim() } : {}),
+            accompanyingDocs: row.accompanyingDocs?.trim() || undefined,
+            // A row added while receiving a transfer is cargo brought to this Hub.
+            destinationHubId: row.id ? row.destinationHubId || null : manifest.currentHubId,
+            notes: row.notes?.trim() || undefined
+          }))
+        })
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ message: response.statusText }));
+        throw { response: { data: errorData, status: response.status } };
+      }
+
+      const receiptResponse = await fetch(
+        `/api/v1/warehouse/inbound/receipt-data?tripCode=${encodeURIComponent(manifest.tripCode)}`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      if (!receiptResponse.ok) {
+        const errorData = await receiptResponse
+          .json()
+          .catch(() => ({ message: receiptResponse.statusText }));
+        throw { response: { data: errorData, status: receiptResponse.status } };
+      }
+      const receiptBody = await receiptResponse.json();
+      const receipt = receiptBody?.data ?? receiptBody;
+      await queryClient.invalidateQueries({ queryKey: tripManifestKeys.all });
+      toast.success(`Đã nhập kho ${rowsToReceive.length} dòng hàng tại ${currentHubName}.`);
+      if (onOpenReceipt) onOpenReceipt(receipt as InboundReceiptData);
+      onSuccess();
+    } catch (err: any) {
+      showApiErrorToast(err, 'Tiếp nhận kho không thành công');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const tallySummary = useMemo(() => {
     const checked = pendingLines.filter((l) => tally[l.id]?.checked);
@@ -359,72 +506,81 @@ export function WarehouseInboundTransferFlow({
 
       <Card className='bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm py-0'>
         <CardHeader className='py-1 px-1 border-b flex flex-wrap items-center justify-between gap-2'>
-          {/* Thanh tiến trình 2 bước */}
-          <div className='flex items-center gap-2'>
-            <button
-              type='button'
-              onClick={() => setIsTripModalOpen(true)}
-              className='flex items-center gap-1.5 cursor-pointer hover:opacity-80 transition-opacity text-left bg-transparent border-0 p-0'
-            >
-              <div
-                className={cn(
-                  'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all',
-                  stepOneDone
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-[#0F3D62] text-white ring-2 ring-blue-100 dark:ring-blue-950'
-                )}
+          {/* Final-destination transfers use the same single-step inbound workflow as local trips. */}
+          {useRegularInboundRows ? (
+            <div className='flex items-center gap-1.5 text-xs font-bold text-[#0F3D62] dark:text-blue-300'>
+              <IconTruck className='h-4 w-4' />
+              <span>Nhập chuyến trung chuyển tại {currentHubName}</span>
+            </div>
+          ) : (
+            <div className='flex items-center gap-2'>
+              <button
+                type='button'
+                onClick={() => setIsTripModalOpen(true)}
+                className='flex items-center gap-1.5 cursor-pointer hover:opacity-80 transition-opacity text-left bg-transparent border-0 p-0'
               >
-                {stepOneDone ? <IconCheck className='h-3.5 w-3.5' /> : '1'}
-              </div>
-              <div>
                 <div
                   className={cn(
-                    'text-xs font-bold',
+                    'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all',
                     stepOneDone
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-[#0F3D62] dark:text-blue-400'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#0F3D62] text-white ring-2 ring-blue-100 dark:ring-blue-950'
                   )}
                 >
-                  Chọn chuyến xe đến
+                  {stepOneDone ? <IconCheck className='h-3.5 w-3.5' /> : '1'}
                 </div>
-                <div className='text-[10px] text-slate-400'>
-                  {selectedTrip ? selectedTrip.tripCode : 'Chưa chọn chuyến'}
+                <div>
+                  <div
+                    className={cn(
+                      'text-xs font-bold',
+                      stepOneDone
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-[#0F3D62] dark:text-blue-400'
+                    )}
+                  >
+                    Chọn chuyến xe nhập
+                  </div>
+                  <div className='text-[10px] text-slate-400'>
+                    {selectedTrip ? selectedTrip.tripCode : 'Chưa chọn chuyến'}
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
 
-            <IconArrowRight
-              className={cn('h-3.5 w-3.5', stepOneDone ? 'text-emerald-600' : 'text-slate-300')}
-            />
+              <IconArrowRight
+                className={cn('h-3.5 w-3.5', stepOneDone ? 'text-emerald-600' : 'text-slate-300')}
+              />
 
-            <div className='flex items-center gap-1.5'>
-              <div
-                className={cn(
-                  'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all',
-                  stepTwoActive
-                    ? 'bg-[#0F3D62] text-white ring-2 ring-blue-100 dark:ring-blue-950'
-                    : 'bg-slate-200 text-slate-500'
-                )}
-              >
-                2
-              </div>
-              <div>
+              <div className='flex items-center gap-1.5'>
                 <div
                   className={cn(
-                    'text-xs font-bold',
-                    stepTwoActive ? 'text-[#0F3D62] dark:text-blue-400' : 'text-slate-500'
+                    'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-all',
+                    stepTwoActive
+                      ? 'bg-[#0F3D62] text-white ring-2 ring-blue-100 dark:ring-blue-950'
+                      : 'bg-slate-200 text-slate-500'
                   )}
                 >
-                  Kiểm đếm &amp; Nhập kho
+                  2
                 </div>
-                <div className='text-[10px] text-slate-400'>
-                  {stepTwoActive
-                    ? `Đã chọn ${tallySummary.count} dòng dỡ tại kho`
-                    : 'Dỡ hàng theo bảng kê chuyến'}
+                <div>
+                  <div
+                    className={cn(
+                      'text-xs font-bold',
+                      stepTwoActive ? 'text-[#0F3D62] dark:text-blue-400' : 'text-slate-500'
+                    )}
+                  >
+                    {useRegularInboundRows ? 'Nhập kho tại Hub nhận' : 'Kiểm đếm & Nhập kho'}
+                  </div>
+                  <div className='text-[10px] text-slate-400'>
+                    {useRegularInboundRows
+                      ? `${inboundRows.length} dòng hàng trong phiếu nhập`
+                      : stepTwoActive
+                        ? `Đã chọn ${tallySummary.count} dòng dỡ tại kho`
+                        : 'Dỡ hàng theo bảng kê chuyến'}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
           <Button
             variant='outline'
@@ -546,42 +702,71 @@ export function WarehouseInboundTransferFlow({
                       Chuyến xe đã được xử lý tại {currentHubName}, không còn dòng hàng chờ dỡ.
                     </div>
                   )}
-                  <WarehouseTripTallyTable
-                    lines={manifest.lines}
-                    state={tally}
-                    onChange={setTally}
-                    hideOtherHubs={hideOtherHubs}
-                    onHideOtherHubsChange={setHideOtherHubs}
-                    readOnly={isReadOnly}
-                    currentHubName={currentHubName}
-                  />
+                  {canAppendRoadsideOrder && (
+                    <div className='flex flex-wrap items-center justify-between gap-1.5 rounded border border-blue-100 bg-blue-50/50 px-1.5 py-1 dark:border-blue-900 dark:bg-blue-950/20'>
+                      <p className='text-[10px] text-slate-600 dark:text-slate-300'>
+                        Nếu có hàng bốc dọc đường mang về {currentHubName}, ghi nhận tại chuyến này.
+                      </p>
+                      <Button
+                        type='button'
+                        variant='outline'
+                        size='sm'
+                        onClick={() => setIsAppendRoadsideModalOpen(true)}
+                        className='h-7 text-[10px] font-bold text-blue-700 border-blue-300 hover:bg-blue-50 dark:text-blue-300 dark:border-blue-700 dark:hover:bg-blue-950'
+                      >
+                        <IconPlus className='mr-1 h-3 w-3' /> Bốc thêm đơn dọc đường về Hub
+                      </Button>
+                    </div>
+                  )}
+                  {useRegularInboundRows && !isReadOnly ? (
+                    <div className='space-y-1.5'>
+                      <WarehouseEditableGrid
+                        rows={inboundRows}
+                        onChange={setInboundRows}
+                        isInboundTripMode
+                        isAdmin={false}
+                      />
+                    </div>
+                  ) : (
+                    <WarehouseTripTallyTable
+                      lines={manifest.lines}
+                      state={tally}
+                      onChange={setTally}
+                      hideOtherHubs={hideOtherHubs}
+                      onHideOtherHubsChange={setHideOtherHubs}
+                      readOnly={isReadOnly}
+                      currentHubName={currentHubName}
+                    />
+                  )}
                 </>
               ) : null}
 
               {/* Thanh thao tác cố định */}
               <div className='sticky bottom-0 bg-white dark:bg-slate-900 border-t p-1.5 flex flex-wrap items-center justify-between gap-2'>
                 <div className='text-[10px] text-slate-600 dark:text-slate-300'>
-                  Đã chọn{' '}
-                  <strong className='font-mono text-slate-900 dark:text-white'>
-                    {tallySummary.count}
-                  </strong>{' '}
-                  dòng &bull; Dự kiến dỡ{' '}
-                  <strong className='font-mono'>{tallySummary.expected}</strong> kiện &bull; Thực
-                  nhận{' '}
-                  <strong
-                    className={cn(
-                      'font-mono',
-                      tallySummary.actual !== tallySummary.expected && 'text-rose-600'
-                    )}
-                  >
-                    {tallySummary.actual}
-                  </strong>{' '}
-                  kiện &bull; {formatWeight(tallySummary.weight)} kg
+                  {useRegularInboundRows ? (
+                    <>
+                      Nhập kho <strong className='font-mono'>{inboundRows.length}</strong> dòng hàng
+                      tại {currentHubName}
+                    </>
+                  ) : (
+                    <>
+                      Đã chọn <strong className='font-mono'>{tallySummary.count}</strong> dòng
+                      &bull; Dự kiến dỡ{' '}
+                      <strong className='font-mono'>{tallySummary.expected}</strong> kiện &bull;
+                      Thực nhận <strong className='font-mono'>{tallySummary.actual}</strong> kiện
+                      &bull; {formatWeight(tallySummary.weight)} kg
+                    </>
+                  )}
                 </div>
 
                 <Button
-                  onClick={handleSubmitInbound}
-                  disabled={isSubmitting || isReadOnly || tallySummary.count === 0}
+                  onClick={useRegularInboundRows ? handleSubmitRegularInbound : handleSubmitInbound}
+                  disabled={
+                    isSubmitting ||
+                    isReadOnly ||
+                    (useRegularInboundRows ? inboundRows.length === 0 : tallySummary.count === 0)
+                  }
                   className='bg-[#0F3D62] hover:bg-[#0c314f] text-white font-bold text-xs h-8 px-3 flex items-center gap-1.5'
                 >
                   {isSubmitting ? (
@@ -589,7 +774,10 @@ export function WarehouseInboundTransferFlow({
                   ) : (
                     <IconCircleCheck className='h-3.5 w-3.5 text-emerald-400' />
                   )}
-                  <span>Xác nhận nhập kho ({tallySummary.count} dòng)</span>
+                  <span>
+                    Xác nhận nhập kho (
+                    {useRegularInboundRows ? inboundRows.length : tallySummary.count} dòng)
+                  </span>
                 </Button>
               </div>
             </div>
@@ -604,11 +792,11 @@ export function WarehouseInboundTransferFlow({
             <div className='py-1.5 px-2 bg-[#F8FAFC] dark:bg-slate-800/90 border-b flex items-center justify-between'>
               <div>
                 <div className='text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider'>
-                  Luân chuyển nội bộ &bull; Bước 1 / 2: Chọn chuyến đang đến kho
+                  Chuyến trung chuyển đến kho
                 </div>
                 <h2 className='text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 mt-0.5'>
                   <IconTruck className='h-4 w-4 text-blue-600' />
-                  <span>Chọn chuyến đang đến để tiếp nhận hàng ({currentHubName})</span>
+                  <span>Chọn chuyến xe nhập tại {currentHubName}</span>
                 </h2>
               </div>
 
@@ -757,6 +945,19 @@ export function WarehouseInboundTransferFlow({
             </div>
           </div>
         </div>
+      )}
+      {manifest && selectedTrip && (
+        <WarehouseAppendOrderModal
+          isOpen={isAppendRoadsideModalOpen}
+          onClose={() => setIsAppendRoadsideModalOpen(false)}
+          tripCode={manifest.tripCode}
+          licensePlate={manifest.licensePlate || selectedTrip.vehicleLicensePlate}
+          onSuccess={() => {
+            queryClient.invalidateQueries({
+              queryKey: tripManifestKeys.detail(manifest.tripCode)
+            });
+          }}
+        />
       )}
     </div>
   );

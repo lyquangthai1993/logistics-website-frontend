@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Dialog,
@@ -45,6 +45,10 @@ export interface OrderInventoryTransaction {
   id: number;
   orderId: number;
   type: 'INBOUND' | 'OUTBOUND' | 'TRANSFER' | 'ADJUSTMENT' | string;
+  invoiceCode?: string | null;
+  hubId?: number | null;
+  hubName?: string | null;
+  discrepancyReason?: string | null;
   quantity: number;
   remainingQuantity: number;
   weight?: number;
@@ -120,7 +124,7 @@ interface WarehouseWaybillDetailModalProps {
   waybill: WaybillDetailData | null;
   onStartTally?: (waybill: WaybillDetailData) => void;
   onPrintLabel?: (waybill: WaybillDetailData) => void;
-  onSuccess?: () => void;
+  onSuccess?: (updatedOrder?: Partial<WaybillDetailData>) => void;
   warehouseHubId?: number | null;
 }
 
@@ -147,6 +151,21 @@ function getTripBoardHref(
     }
   }
   return `${boardPath}?${params.toString()}`;
+}
+
+function AdminFieldEditButton({ field, onClick }: { field: string; onClick: () => void }) {
+  return (
+    <button
+      type='button'
+      data-testid={`btn-admin-edit-field-${field}`}
+      aria-label={`Chỉnh sửa ${field}`}
+      title={`Super Admin: chỉnh sửa ${field}`}
+      onClick={onClick}
+      className='inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-400 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/70'
+    >
+      <IconPencil className='h-2.5 w-2.5' aria-hidden='true' />
+    </button>
+  );
 }
 
 function TripCodeLink({
@@ -264,13 +283,13 @@ export function WarehouseWaybillDetailModal({
   waybill,
   onPrintLabel,
   onSuccess,
-  warehouseHubId = null
 }: WarehouseWaybillDetailModalProps) {
   const user = useAuthStore((state) => state.user);
   const [copied, setCopied] = useState(false);
   const [previewLabelData, setPreviewLabelData] = useState<PalletLabelData | null>(null);
   const [activityLogs, setActivityLogs] = useState<any[]>([]);
   const [isAdminOverrideOpen, setIsAdminOverrideOpen] = useState(false);
+  const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
 
   // Server state containing all transactions (including soft-deleted) & reactive order balance
   const [serverData, setServerData] = useState<{
@@ -305,9 +324,6 @@ export function WarehouseWaybillDetailModal({
     String((user?.role as any)?.name || user?.role || '').toUpperCase() === 'ADMIN' ||
     serverData?.userRole === 'SUPER_ADMIN'
   );
-  const isStoredOrder = ['INBOUND', 'STORED', 'LUU_KHO', 'IN_WAREHOUSE'].includes(
-    String(serverData?.order?.status ?? waybill?.status ?? '').toUpperCase()
-  );
   const adminOverrideOrder = waybill
     ? ({
         ...waybill,
@@ -319,23 +335,6 @@ export function WarehouseWaybillDetailModal({
         updatedAt: String(waybill.updatedAt ?? new Date().toISOString())
       } as Order)
     : null;
-
-  // Inline quantity edit state for Super Admin (click pencil icon on transaction line)
-  const [editingTx, setEditingTx] = useState<{
-    id: number;
-    quantity: string;
-    weight: string;
-    volume: string;
-    originalQuantity: number;
-    originalWeight: number;
-    originalVolume: number;
-    reason: string;
-    calculationMessage: string;
-    isCalculating: boolean;
-    isSaving: boolean;
-  } | null>(null);
-  const quantityRecalculationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [isLoadingTransactions, setIsLoadingTransactions] = useState(false);
 
   // Super Admin Action Modal (Delete / Restore)
   const [actionModal, setActionModal] = useState<{
@@ -450,197 +449,6 @@ export function WarehouseWaybillDetailModal({
       setActionModal((prev) => ({ ...prev, isSubmitting: false }));
     }
   };
-
-  const handleStartEditQuantity = (tx: any) => {
-    if (quantityRecalculationTimer.current) {
-      clearTimeout(quantityRecalculationTimer.current);
-      quantityRecalculationTimer.current = null;
-    }
-    const quantity = Number(tx.quantity) || 0;
-    const weight = Number(tx.weight) || 0;
-    const volume = Number(tx.volume) || 0;
-    setEditingTx({
-      id: Number(tx.id),
-      quantity: String(tx.quantity ?? ''),
-      weight: String(tx.weight ?? ''),
-      volume: String(tx.volume ?? ''),
-      originalQuantity: quantity,
-      originalWeight: weight,
-      originalVolume: volume,
-      reason: 'Admin điều chỉnh số lượng kiện giao dịch kho',
-      calculationMessage: '',
-      isCalculating: false,
-      isSaving: false
-    });
-  };
-
-  const handleCancelEditQuantity = () => {
-    if (editingTx?.isSaving) return;
-    if (quantityRecalculationTimer.current) {
-      clearTimeout(quantityRecalculationTimer.current);
-      quantityRecalculationTimer.current = null;
-    }
-    setEditingTx(null);
-  };
-
-  const handleChangeEditQuantity = (tx: any, value: string) => {
-    if (!editingTx || editingTx.id !== Number(tx.id)) return;
-    if (quantityRecalculationTimer.current) {
-      clearTimeout(quantityRecalculationTimer.current);
-      quantityRecalculationTimer.current = null;
-    }
-    setEditingTx((prev) =>
-      prev
-        ? {
-            ...prev,
-            quantity: value,
-            calculationMessage: 'Sẽ tự tính lại kg và m³ sau 3 giây kể từ lần sửa kiện cuối.',
-            isCalculating: true
-          }
-        : null
-    );
-    quantityRecalculationTimer.current = setTimeout(() => {
-      quantityRecalculationTimer.current = null;
-      setEditingTx((prev) => {
-        if (!prev || prev.id !== Number(tx.id)) return prev;
-        const nextQuantity = Number(value);
-        if (!Number.isInteger(nextQuantity) || nextQuantity < 1) {
-          return {
-            ...prev,
-            calculationMessage: 'Số kiện phải là số nguyên lớn hơn hoặc bằng 1.',
-            isCalculating: false
-          };
-        }
-        if (prev.originalQuantity <= 0) {
-          return {
-            ...prev,
-            calculationMessage:
-              'Không thể tính tam suất vì số kiện gốc của giao dịch không hợp lệ.',
-            isCalculating: false
-          };
-        }
-        if (prev.originalWeight <= 0 || prev.originalVolume <= 0) {
-          return {
-            ...prev,
-            calculationMessage:
-              'Không thể tính tam suất vì kg hoặc m³ gốc bằng 0. Vui lòng nhập đủ kg và m³.',
-            isCalculating: false
-          };
-        }
-        const ratio = nextQuantity / prev.originalQuantity;
-        const nextWeight =
-          nextQuantity === prev.originalQuantity
-            ? prev.originalWeight
-            : Math.round(prev.originalWeight * ratio * 1000) / 1000;
-        const nextVolume =
-          nextQuantity === prev.originalQuantity
-            ? prev.originalVolume
-            : Math.round(prev.originalVolume * ratio * 1000) / 1000;
-        return {
-          ...prev,
-          weight: String(nextWeight),
-          volume: String(nextVolume),
-          calculationMessage: `Đã tính tam suất theo giao dịch gốc: ${nextQuantity}/${prev.originalQuantity} kiện.`,
-          isCalculating: false
-        };
-      });
-    }, 3000);
-  };
-
-  useEffect(
-    () => () => {
-      if (quantityRecalculationTimer.current) {
-        clearTimeout(quantityRecalculationTimer.current);
-      }
-    },
-    []
-  );
-
-  const handleSaveEditQuantity = async (tx: any) => {
-    if (!editingTx || editingTx.id !== Number(tx.id) || editingTx.isCalculating) return;
-    const parsedQty = Number(editingTx.quantity);
-    const parsedWeight = Number(editingTx.weight);
-    const parsedVolume = Number(editingTx.volume);
-    if (!Number.isFinite(parsedQty) || parsedQty < 1 || !Number.isInteger(parsedQty)) {
-      toast.error('Số lượng kiện điều chỉnh phải là số nguyên lớn hơn hoặc bằng 1!');
-      return;
-    }
-    if (
-      !Number.isFinite(parsedWeight) ||
-      parsedWeight <= 0 ||
-      !Number.isFinite(parsedVolume) ||
-      parsedVolume <= 0
-    ) {
-      setEditingTx((prev) =>
-        prev
-          ? {
-              ...prev,
-              calculationMessage: 'Vui lòng nhập kg và m³ lớn hơn 0 trước khi lưu.'
-            }
-          : null
-      );
-      return;
-    }
-    if (
-      parsedQty === Number(tx.quantity) &&
-      parsedWeight === Number(tx.weight) &&
-      parsedVolume === Number(tx.volume)
-    ) {
-      setEditingTx(null);
-      return;
-    }
-
-    setEditingTx((prev) => (prev ? { ...prev, isSaving: true } : null));
-    try {
-      const token = tokenManager.getAccessToken();
-      const res = await fetch(`/api/v1/warehouse/transactions/${tx.id}/quantity`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          quantity: parsedQty,
-          weight: parsedWeight,
-          volume: parsedVolume,
-          reason: editingTx.reason.trim() || 'Admin điều chỉnh số lượng kiện giao dịch kho'
-        })
-      });
-
-      const resData = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(
-          resData?.message || resData?.errors?.message || 'Không thể điều chỉnh số lượng kiện.'
-        );
-      }
-
-      toast.success(
-        resData?.data?.message ||
-          resData?.message ||
-          `Đã điều chỉnh giao dịch: ${parsedQty} kiện · ${parsedVolume} m³ · ${parsedWeight} kg.`
-      );
-      setEditingTx(null);
-      await reloadData();
-      onSuccess?.();
-    } catch (err: any) {
-      toast.error(err.message || 'Điều chỉnh số lượng kiện thất bại.');
-      setEditingTx((prev) => (prev ? { ...prev, isSaving: false } : null));
-    }
-  };
-
-  useEffect(() => {
-    if (isOpen && waybill?.orderCode) {
-      setEditingTx(null);
-      reloadData();
-    } else if (!isOpen) {
-      if (quantityRecalculationTimer.current) {
-        clearTimeout(quantityRecalculationTimer.current);
-        quantityRecalculationTimer.current = null;
-      }
-      setServerData(null);
-      setEditingTx(null);
-    }
-  }, [isOpen, waybill?.orderCode, reloadData]);
 
   const formatDateTime = (dateValue?: string | Date) => {
     if (!dateValue) return '--';
@@ -829,19 +637,6 @@ export function WarehouseWaybillDetailModal({
     return transactions;
   }, [serverData, transactions]);
 
-  useEffect(() => {
-    if (!editingTx) return;
-    const activeTransaction = displayTransactions.find(
-      (transaction) => Number(transaction.id) === editingTx.id
-    );
-    if (activeTransaction && !activeTransaction.isDeleted) return;
-    if (quantityRecalculationTimer.current) {
-      clearTimeout(quantityRecalculationTimer.current);
-      quantityRecalculationTimer.current = null;
-    }
-    setEditingTx(null);
-  }, [displayTransactions, editingTx?.id]);
-
   const step0Trips: any[] = useMemo(() => {
     const rawTrips =
       serverData && Array.isArray(serverData.trips) && serverData.trips.length > 0
@@ -950,7 +745,7 @@ export function WarehouseWaybillDetailModal({
               </div>
             </div>
             <div className='ml-auto flex shrink-0 items-center gap-1.5'>
-              {isSuperAdmin && isStoredOrder && warehouseHubId && adminOverrideOrder && (
+              {isSuperAdmin && adminOverrideOrder && (
                 <Button
                   type='button'
                   variant='outline'
@@ -1177,10 +972,14 @@ export function WarehouseWaybillDetailModal({
                     const isDeleted = Boolean(tx.isDeleted || tx.deletedAt);
                     const isInbound = tx.type === 'INBOUND';
                     const isTransfer = tx.type === 'TRANSFER';
+                    const isAdjustment = tx.type === 'ADJUSTMENT';
                     const outboundOrderNum = displayTransactions
                       .slice(0, idx + 1)
                       .filter(
-                        (t: any) => t.type !== 'INBOUND' && !t.isDeleted && !t.deletedAt
+                        (t: any) =>
+                          ['OUTBOUND', 'TRANSFER'].includes(t.type) &&
+                          !t.isDeleted &&
+                          !t.deletedAt
                       ).length;
 
                     return (
@@ -1208,7 +1007,9 @@ export function WarehouseWaybillDetailModal({
                                     : 'text-slate-800 dark:text-slate-200'
                                 }`}
                               >
-                                {isInbound
+                                {isAdjustment
+                                  ? 'Điều chỉnh thông số đơn hàng'
+                                  : isInbound
                                   ? 'Tiếp nhận nhập kho ban đầu'
                                   : isTransfer
                                     ? `Xuất luân chuyển liên Hub (Đợt ${outboundOrderNum || 1})`
@@ -1222,14 +1023,18 @@ export function WarehouseWaybillDetailModal({
                               ) : (
                                 <Badge
                                   className={`text-[10px] font-bold border-0 ${
-                                    isInbound
+                                    isAdjustment
+                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300'
+                                      : isInbound
                                       ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-300'
                                       : isTransfer
                                         ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300'
                                         : 'bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-300'
                                   }`}
                                 >
-                                  {isInbound ? `+${tx.quantity} kiện` : `-${tx.quantity} kiện`}
+                                  {isAdjustment
+                                    ? `${Number(tx.quantity) > 0 ? '+' : ''}${tx.quantity} kiện`
+                                    : `${isInbound ? '+' : '-'}${tx.quantity} kiện`}
                                 </Badge>
                               )}
 
@@ -1260,7 +1065,7 @@ export function WarehouseWaybillDetailModal({
                                     <IconRotate className='h-3 w-3 mr-1 text-emerald-600' />
                                     Hoàn tác dòng xóa
                                   </Button>
-                                ) : (
+                                ) : isAdjustment ? null : (
                                   <Button
                                     type='button'
                                     size='sm'
@@ -1287,167 +1092,15 @@ export function WarehouseWaybillDetailModal({
                             <div className='flex flex-wrap items-center justify-between gap-2'>
                               <div className='flex flex-wrap items-center gap-1.5'>
                                 <span className='font-semibold text-slate-700 dark:text-slate-300'>
-                                  {isInbound ? 'Số lượng nhập: ' : 'Số lượng xuất: '}
+                                  {isAdjustment
+                                    ? 'Điều chỉnh số lượng: '
+                                    : isInbound
+                                      ? 'Số lượng nhập: '
+                                      : 'Số lượng xuất: '}
                                 </span>
-                                {isSuperAdmin &&
-                                !isDeleted &&
-                                tx.id &&
-                                editingTx?.id === Number(tx.id) ? (
-                                  <div className='flex max-w-full flex-wrap items-end gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-md border border-blue-300 dark:border-blue-700 shadow-2xs'>
-                                    <label className='grid gap-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300'>
-                                      Kiện
-                                      <Input
-                                        type='number'
-                                        min={1}
-                                        step={1}
-                                        data-testid={`input-edit-tx-qty-${tx.id}`}
-                                        value={editingTx.quantity}
-                                        onChange={(e) =>
-                                          handleChangeEditQuantity(tx, e.target.value)
-                                        }
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            handleSaveEditQuantity(tx);
-                                          } else if (e.key === 'Escape') {
-                                            e.preventDefault();
-                                            handleCancelEditQuantity();
-                                          }
-                                        }}
-                                        disabled={editingTx.isSaving}
-                                        className='h-7 w-16 px-1.5 text-xs font-mono font-black text-blue-700 dark:text-blue-300 text-center'
-                                        autoFocus
-                                      />
-                                    </label>
-                                    <label className='grid gap-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300'>
-                                      m³
-                                      <Input
-                                        type='number'
-                                        min={0}
-                                        step='0.001'
-                                        data-testid={`input-edit-tx-volume-${tx.id}`}
-                                        value={editingTx.volume}
-                                        onChange={(e) =>
-                                          setEditingTx((prev) =>
-                                            prev ? { ...prev, volume: e.target.value } : null
-                                          )
-                                        }
-                                        disabled={editingTx.isSaving}
-                                        className='h-7 w-20 px-1.5 text-xs font-mono text-center'
-                                      />
-                                    </label>
-                                    <label className='grid gap-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300'>
-                                      Kg
-                                      <Input
-                                        type='number'
-                                        min={0}
-                                        step='0.001'
-                                        data-testid={`input-edit-tx-weight-${tx.id}`}
-                                        value={editingTx.weight}
-                                        onChange={(e) =>
-                                          setEditingTx((prev) =>
-                                            prev ? { ...prev, weight: e.target.value } : null
-                                          )
-                                        }
-                                        disabled={editingTx.isSaving}
-                                        className='h-7 w-20 px-1.5 text-xs font-mono text-center'
-                                      />
-                                    </label>
-                                    <Textarea
-                                      rows={2}
-                                      data-testid={`input-edit-tx-reason-${tx.id}`}
-                                      value={editingTx.reason}
-                                      onChange={(e) =>
-                                        setEditingTx((prev) =>
-                                          prev ? { ...prev, reason: e.target.value } : null
-                                        )
-                                      }
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter' && !e.shiftKey) {
-                                          e.preventDefault();
-                                          handleSaveEditQuantity(tx);
-                                        } else if (e.key === 'Escape') {
-                                          e.preventDefault();
-                                          handleCancelEditQuantity();
-                                        }
-                                      }}
-                                      disabled={editingTx.isSaving}
-                                      placeholder='Nhập lý do điều chỉnh...'
-                                      className='min-h-10.5 w-52 sm:w-64 px-2 py-1 text-[11px] resize-y'
-                                    />
-                                    <Button
-                                      type='button'
-                                      size='sm'
-                                      data-testid={`btn-save-tx-qty-${tx.id}`}
-                                      onClick={() => handleSaveEditQuantity(tx)}
-                                      disabled={
-                                        editingTx.isSaving ||
-                                        editingTx.isCalculating ||
-                                        !Number.isInteger(Number(editingTx.quantity)) ||
-                                        Number(editingTx.quantity) < 1 ||
-                                        !Number.isFinite(Number(editingTx.volume)) ||
-                                        Number(editingTx.volume) <= 0 ||
-                                        !Number.isFinite(Number(editingTx.weight)) ||
-                                        Number(editingTx.weight) <= 0
-                                      }
-                                      className='h-7 px-2.5 text-[11px] font-bold bg-[#0F3D62] hover:bg-[#0c314f] text-white cursor-pointer'
-                                    >
-                                      {editingTx.isSaving ? (
-                                        <IconLoader2 className='h-3.5 w-3.5 animate-spin' />
-                                      ) : (
-                                        <>
-                                          <IconCheck className='h-3.5 w-3.5 mr-1' />
-                                          Lưu
-                                        </>
-                                      )}
-                                    </Button>
-                                    {editingTx.calculationMessage && (
-                                      <p
-                                        data-testid={`tx-proportional-status-${tx.id}`}
-                                        className='basis-full text-[10px] text-amber-700 dark:text-amber-300'
-                                      >
-                                        {editingTx.calculationMessage}
-                                      </p>
-                                    )}
-                                    <Button
-                                      type='button'
-                                      size='sm'
-                                      variant='outline'
-                                      data-testid={`btn-cancel-tx-qty-${tx.id}`}
-                                      onClick={handleCancelEditQuantity}
-                                      disabled={editingTx.isSaving}
-                                      className='h-7 px-2 text-[11px] cursor-pointer'
-                                    >
-                                      <IconX className='h-3.5 w-3.5' />
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <>
-                                    <span
-                                      data-testid={`tx-qty-display-${tx.id}`}
-                                      className={`font-black font-mono ${
-                                        isDeleted
-                                          ? 'line-through text-slate-400'
-                                          : isInbound
-                                            ? 'text-blue-700 dark:text-blue-400'
-                                            : 'text-purple-700 dark:text-purple-400'
-                                      }`}
-                                    >
-                                      {isInbound ? `+${tx.quantity}` : `-${tx.quantity}`} kiện
-                                    </span>
-                                    {isSuperAdmin && !isDeleted && tx.id && (
-                                      <button
-                                        type='button'
-                                        data-testid={`btn-edit-tx-qty-${tx.id}`}
-                                        onClick={() => handleStartEditQuantity(tx)}
-                                        className='inline-flex items-center justify-center h-5 w-5 rounded border border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-100 hover:border-blue-300 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300 cursor-pointer transition-colors'
-                                        title='Chỉ Super Admin: Click để điều chỉnh số lượng kiện của dòng giao dịch này'
-                                      >
-                                        <IconPencil className='h-3 w-3' />
-                                      </button>
-                                    )}
-                                  </>
-                                )}
+                                <span data-testid={`tx-qty-display-${tx.id}`} className={`font-black font-mono ${isDeleted ? 'line-through text-slate-400' : isInbound ? 'text-blue-700 dark:text-blue-400' : 'text-purple-700 dark:text-purple-400'}`}>
+                                  {isAdjustment ? `${Number(tx.quantity) > 0 ? '+' : ''}${tx.quantity}` : `${isInbound ? '+' : '-'}${tx.quantity}`} kiện
+                                </span>
                                 {tx.weight || tx.volume ? (
                                   <span className='text-slate-500 ml-1 font-mono text-[11px]'>
                                     (
@@ -1963,83 +1616,155 @@ export function WarehouseWaybillDetailModal({
                         {waybill.orderCode}
                       </td>
                       <td className='py-2.5 px-3 font-medium text-slate-700 dark:text-slate-300'>
-                        {waybill.pickupAddress || waybill.originHub || 'Kho gửi'}
+                        <span className='inline-flex items-start gap-1'>
+                          {waybill.pickupAddress || waybill.originHub || 'Kho gửi'}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='địa chỉ nhận hàng'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 font-semibold text-slate-900 dark:text-slate-100'>
-                        {waybill.goodsDescription || 'Hàng hóa tổng quan'}
+                        <span className='inline-flex items-start gap-1'>
+                          {waybill.goodsDescription || 'Hàng hóa tổng quan'}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='tên hàng hóa'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 text-right font-bold text-slate-900 dark:text-slate-100'>
-                        {waybill.totalQuantity ?? serverData?.order?.totalQuantity ?? 1}
+                        <span className='inline-flex items-center justify-end gap-1'>
+                          {waybill.totalQuantity ?? serverData?.order?.totalQuantity ?? 1}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='số kiện'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300'>
-                        {(waybill.totalWeight ?? 0).toLocaleString('vi-VN')} kg
+                        <span className='inline-flex items-center justify-end gap-1'>
+                          {(waybill.totalWeight ?? 0).toLocaleString('vi-VN')} kg
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='khối lượng'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 text-right font-semibold text-slate-700 dark:text-slate-300'>
-                        {waybill.totalVolume ?? 0} CBM
+                        <span className='inline-flex items-center justify-end gap-1'>
+                          {waybill.totalVolume ?? 0} CBM
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='thể tích'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 text-slate-700 dark:text-slate-300'>
-                        {waybill.originalDestination ||
-                          waybill.destinationHub ||
-                          waybill.deliveryAddress ||
-                          'Điểm đích'}
+                        <span className='inline-flex items-start gap-1'>
+                          {waybill.originalDestination ||
+                            waybill.destinationHub ||
+                            waybill.deliveryAddress ||
+                            'Điểm đích'}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='địa chỉ giao hàng'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-200'>
-                        {waybill.province ? (
-                          <Badge
-                            variant='outline'
-                            className='bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 font-bold text-[11px]'
-                          >
-                            {waybill.province}
-                          </Badge>
-                        ) : (
-                          <span className='text-gray-400'>—</span>
-                        )}
+                        <span className='inline-flex items-center gap-1'>
+                          {waybill.province ? (
+                            <Badge
+                              variant='outline'
+                              className='bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 font-bold text-[11px]'
+                            >
+                              {waybill.province}
+                            </Badge>
+                          ) : (
+                            <span className='text-gray-400'>—</span>
+                          )}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='tỉnh thành'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 text-center'>
-                        {waybill.accompanyingDocs &&
-                        waybill.accompanyingDocs.toUpperCase() !== 'KHÔNG CÓ' ? (
-                          <Badge
-                            variant='outline'
-                            className='bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 font-bold text-[10px]'
-                          >
-                            {waybill.accompanyingDocs}
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant='outline'
-                            className='bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700 text-[10px]'
-                          >
-                            {waybill.accompanyingDocs || 'Không có'}
-                          </Badge>
-                        )}
+                        <span className='inline-flex items-center gap-1'>
+                          {waybill.accompanyingDocs &&
+                          waybill.accompanyingDocs.toUpperCase() !== 'KHÔNG CÓ' ? (
+                            <Badge
+                              variant='outline'
+                              className='bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 font-bold text-[10px]'
+                            >
+                              {waybill.accompanyingDocs}
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant='outline'
+                              className='bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700 text-[10px]'
+                            >
+                              {waybill.accompanyingDocs || 'Không có'}
+                            </Badge>
+                          )}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='chứng từ'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                       <td className='py-2.5 px-3 text-center'>
-                        {waybill.destinationHubEntity?.level === 2 ||
-                        waybill.deliveryMode === 'XE_BO' ||
-                        /xe\s*bo/i.test(waybill.destinationHub ?? '') ? (
-                          <Badge
-                            variant='outline'
-                            className='border-purple-500/25 bg-purple-500/15 text-[10px] font-semibold text-purple-700 dark:text-purple-300'
-                          >
-                            Cấp 2 • Trạm Xe Bo
-                          </Badge>
-                        ) : waybill.deliveryMode === 'HUB_L1' ||
-                          waybill.destinationHubEntity?.level === 1 ||
-                          !!waybill.destinationHubId ? (
-                          <Badge
-                            variant='outline'
-                            className='border-blue-500/25 bg-blue-500/15 text-[10px] font-semibold text-blue-700 dark:text-blue-300'
-                          >
-                            Cấp 1 • Hub Chính
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant='outline'
-                            className='bg-slate-50 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                          >
-                            Giao thẳng
-                          </Badge>
-                        )}
+                        <span className='inline-flex items-center gap-1'>
+                          {waybill.destinationHubEntity?.level === 2 ||
+                          waybill.deliveryMode === 'XE_BO' ||
+                          /xe\s*bo/i.test(waybill.destinationHub ?? '') ? (
+                            <Badge
+                              variant='outline'
+                              className='border-purple-500/25 bg-purple-500/15 text-[10px] font-semibold text-purple-700 dark:text-purple-300'
+                            >
+                              Cấp 2 • Trạm Xe Bo
+                            </Badge>
+                          ) : waybill.deliveryMode === 'HUB_L1' ||
+                            waybill.destinationHubEntity?.level === 1 ||
+                            !!waybill.destinationHubId ? (
+                            <Badge
+                              variant='outline'
+                              className='border-blue-500/25 bg-blue-500/15 text-[10px] font-semibold text-blue-700 dark:text-blue-300'
+                            >
+                              Cấp 1 • Hub Chính
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant='outline'
+                              className='bg-slate-50 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            >
+                              Giao thẳng
+                            </Badge>
+                          )}
+                          {isSuperAdmin && adminOverrideOrder && (
+                            <AdminFieldEditButton
+                              field='hình thức giao'
+                              onClick={() => setIsAdminOverrideOpen(true)}
+                            />
+                          )}
+                        </span>
                       </td>
                     </tr>
                   </tbody>
@@ -2225,11 +1950,29 @@ export function WarehouseWaybillDetailModal({
           order={adminOverrideOrder}
           open={isAdminOverrideOpen}
           onOpenChange={setIsAdminOverrideOpen}
-          warehouseHubId={warehouseHubId}
-          onSuccess={() => {
+          onSuccess={async (updatedOrder) => {
             setIsAdminOverrideOpen(false);
-            void reloadData();
-            onSuccess?.();
+            await reloadData();
+
+            // The detail modal receives a snapshot row from the list. Re-fetch the
+            // complete order so static fields (description, quantities, addresses,
+            // weight, volume, etc.) update immediately without a full page reload.
+            let latestOrder: Partial<WaybillDetailData> =
+              updatedOrder as unknown as Partial<WaybillDetailData>;
+            try {
+              const token = tokenManager.getAccessToken();
+              const response = await fetch(
+                `/api/v1/orders/${encodeURIComponent(updatedOrder.orderCode)}`,
+                { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+              );
+              if (response.ok) {
+                latestOrder = (await response.json()) as Partial<WaybillDetailData>;
+              }
+            } catch {
+              // Keep the mutation response as a safe immediate fallback.
+            }
+
+            onSuccess?.(latestOrder);
           }}
         />
       )}

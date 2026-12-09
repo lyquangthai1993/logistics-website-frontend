@@ -62,6 +62,7 @@ import { formatApiError, showApiErrorToast } from '@/lib/api-error';
 import PageContainer from '@/components/layout/page-container';
 import { renderWarehouseOrderStatusBadge } from '@/features/warehouse/components/warehouse-tables/columns';
 import { TripStopStatusBadge } from '@/features/warehouse/components/trip-stop-status-badge';
+import { TripTransferBadge } from '@/features/warehouse/components/trip-transfer-badge';
 import { TablePaginationBar } from '@/components/ui/table/table-pagination-bar';
 import { formatWeight, formatVolume } from '@/lib/format';
 import {
@@ -1564,37 +1565,40 @@ function WarehouseOutboundContent() {
                                 />
                               </td>
                               <td className='py-1 px-2 w-[135px] whitespace-nowrap align-top'>
-                                <div className='flex items-center gap-1'>
-                                  <button
-                                    type='button'
-                                    onClick={() => handleOpenTripDetail(grp)}
-                                    className='font-mono font-bold text-indigo-600 dark:text-indigo-400 text-[11px] hover:text-indigo-800 dark:hover:text-indigo-300 hover:underline cursor-pointer flex items-center transition-colors text-left'
-                                    title='Nhấp để xem chi tiết chuyến xe (chế độ xem)'
-                                  >
-                                    <span>{grp.tripCode}</span>
-                                    {grp.orders.length > 1 && (
-                                      <Badge
-                                        variant='outline'
-                                        className='ml-1 text-[9px] px-1 py-0 h-3.5 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 border-indigo-200 font-bold cursor-pointer'
-                                      >
-                                        {grp.orders.length} đơn
-                                      </Badge>
-                                    )}
-                                  </button>
-                                  {grp.tripCode && grp.tripCode !== '—' && (
+                                <div className='space-y-0.5'>
+                                  <div className='flex items-center gap-1'>
                                     <button
                                       type='button'
-                                      data-testid={`btn-trip-history-${grp.tripCode}`}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setHistoryTripCode(grp.tripCode);
-                                      }}
-                                      className='inline-flex items-center justify-center h-5 w-5 rounded border border-slate-200 bg-slate-50/80 text-slate-500 hover:text-[#0F3D62] hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-blue-300 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0'
-                                      title={`Xem lịch sử tạo & chỉnh sửa chuyến xe ${grp.tripCode}`}
+                                      onClick={() => handleOpenTripDetail(grp)}
+                                      className='font-mono font-bold text-indigo-600 dark:text-indigo-400 text-[11px] hover:text-indigo-800 dark:hover:text-indigo-300 hover:underline cursor-pointer flex items-center transition-colors text-left'
+                                      title='Nhấp để xem chi tiết chuyến xe (chế độ xem)'
                                     >
-                                      <IconHistory className='h-3 w-3' />
+                                      <span>{grp.tripCode}</span>
+                                      {grp.orders.length > 1 && (
+                                        <Badge
+                                          variant='outline'
+                                          className='ml-1 text-[9px] px-1 py-0 h-3.5 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 border-indigo-200 font-bold cursor-pointer'
+                                        >
+                                          {grp.orders.length} đơn
+                                        </Badge>
+                                      )}
                                     </button>
-                                  )}
+                                    {grp.tripCode && grp.tripCode !== '—' && (
+                                      <button
+                                        type='button'
+                                        data-testid={`btn-trip-history-${grp.tripCode}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setHistoryTripCode(grp.tripCode);
+                                        }}
+                                        className='inline-flex items-center justify-center h-5 w-5 rounded border border-slate-200 bg-slate-50/80 text-slate-500 hover:text-[#0F3D62] hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-blue-300 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0'
+                                        title={`Xem lịch sử tạo & chỉnh sửa chuyến xe ${grp.tripCode}`}
+                                      >
+                                        <IconHistory className='h-3 w-3' />
+                                      </button>
+                                    )}
+                                  </div>
+                                  {grp.isTransfer && <TripTransferBadge />}
                                 </div>
                               </td>
                               <td className='py-1 px-2 w-40 align-top'>
@@ -1759,6 +1763,7 @@ function WarehouseOutboundContent() {
                               <span className='font-mono font-bold text-xs text-indigo-600 dark:text-indigo-400'>
                                 {grp.tripCode}
                               </span>
+                              {grp.isTransfer && <TripTransferBadge />}
                               {grp.orders.length > 1 && (
                                 <Badge
                                   variant='outline'
