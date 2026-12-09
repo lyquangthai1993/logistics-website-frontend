@@ -2058,7 +2058,8 @@ export function WarehouseEditableGrid({
   const [hubs, setHubs] = useState<HubOption[]>([]);
   const { data: provinceReferences = [] } = useQuery(provinceReferencesQueryOptions());
 
-  // Fetch active hubs list for Level 1 & Level 2 dropdowns
+  // Fetch active hubs for destination selection. Outbound explicitly requests each level so
+  // Level 2 Xe Bo destinations are supplied by the API's canonical level filter.
   React.useEffect(() => {
     const token =
       typeof window !== 'undefined'
@@ -2067,23 +2068,33 @@ export function WarehouseEditableGrid({
           document.cookie.match(/(?:^|; )access_token=([^;]*)/)?.[1]
         : null;
 
-    fetch('/api/v1/hubs/active', {
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      }
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((res) => {
-        const data = Array.isArray(res) ? res : res?.data;
-        if (Array.isArray(data) && data.length > 0) {
-          setHubs(data);
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to fetch active hubs:', err);
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+    const fetchActiveHubs = async (level?: number) => {
+      const endpoint = level ? `/api/v1/hubs/active?level=${level}` : '/api/v1/hubs/active';
+      const response = await fetch(endpoint, {
+        headers,
+        signal: AbortSignal.timeout(15000)
       });
-  }, []);
+      if (!response.ok) return [];
+      const payload = await response.json();
+      const data = Array.isArray(payload) ? payload : payload?.data;
+      return Array.isArray(data) ? data : [];
+    };
+
+    const loadActiveHubs = async () => {
+      const data = isOutboundMode
+        ? (await Promise.all([fetchActiveHubs(1), fetchActiveHubs(2)])).flat()
+        : await fetchActiveHubs();
+      if (data.length > 0) setHubs(data);
+    };
+
+    void loadActiveHubs().catch((err) => {
+      console.error('Failed to fetch active hubs:', err);
+    });
+  }, [isOutboundMode]);
 
   const isXeBoHub = (h: HubOption) =>
     h.level === 2 ||
