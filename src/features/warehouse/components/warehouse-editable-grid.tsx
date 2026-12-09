@@ -1769,7 +1769,6 @@ function DeliveryAddressCell({ row, table }: CellContext<WarehouseRowItem, unkno
         orderCode={r.orderCode}
         originalAddress={r.originalDeliveryAddress}
         currentAddress={r.deliveryAddress}
-        allowLevel1={!meta?.isOutboundMode}
         level1Hubs={level1Hubs}
         level2XeBoHubs={level2XeBoHubs}
       />
