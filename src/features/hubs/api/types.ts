@@ -18,6 +18,7 @@ export interface Hub {
   managerName?: string | null;
   level?: number;
   isActive: boolean;
+  availableReport: boolean;
   vehicles?: HubVehicle[];
   createdAt?: string;
   updatedAt?: string;
@@ -44,6 +45,7 @@ export interface QueryHubParams {
   status?: string;
   isDeleted?: boolean;
   level?: number;
+  availableReport?: boolean;
   sort?: string;
 }
 
@@ -60,6 +62,7 @@ export interface CreateHubPayload {
   managerName?: string;
   level?: number;
   isActive?: boolean;
+  availableReport?: boolean;
 }
 
 export interface UpdateHubPayload extends Partial<CreateHubPayload> {}

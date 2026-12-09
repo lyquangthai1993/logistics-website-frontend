@@ -39,20 +39,7 @@ test.describe('[Feedback 09/11] Super Admin Reports Cutoff 06:00 & Warehouse Ord
     expect(dayNov02.windowLabel).toBe('06:00 02/11/2026 → 05:59 03/11/2026');
   });
 
-  test('2. Super Admin Reports UI: keep sync and lock report scope to HCM', async ({ page }) => {
-    await page.route('**/api/v1/hubs?*', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: [
-            { id: 1, code: 'HUB-HCM-01', name: 'Andromeda Hub - HCM', city: 'TP. Hồ Chí Minh', level: 1 },
-            { id: 2, code: 'HUB-HYN-02', name: 'Polaris Hub - Hưng Yên', city: 'Hưng Yên', level: 1 },
-            { id: 3, code: 'HUB-DAD-01', name: 'Magellan Hub - Đà Nẵng', city: 'Đà Nẵng', level: 1 }
-          ]
-        })
-      })
-    );
+  test('2. Super Admin Reports UI: keep sync and show configured report Hubs', async ({ page }) => {
     const superAdmin = TEST_USERS.find((u) => u.role === 'SUPER_ADMIN')!;
     await loginAs(page, superAdmin, process.env.PLAYWRIGHT_BASE_URL);
 
@@ -82,21 +69,13 @@ test.describe('[Feedback 09/11] Super Admin Reports Cutoff 06:00 & Warehouse Ord
     await expect(hubSelector).toContainText('Andromeda Hub - HCM', { timeout: 15000 });
     await hubSelector.click();
     await expect(page.getByTestId('warehouse-hub-filter-item-all')).toHaveCount(0);
-    await expect(
-      page.locator('button[data-testid^="warehouse-hub-filter-item-"][disabled]')
-    ).toHaveCount(1);
-    await expect(
-      page.locator('button[data-testid^="warehouse-hub-filter-item-"]:not([disabled])')
-    ).toHaveCount(2);
+    const reportHubOptions = page.locator('button[data-testid^="warehouse-hub-filter-item-"]');
+    expect(await reportHubOptions.count()).toBeGreaterThan(0);
+    for (const option of await reportHubOptions.all()) await expect(option).toBeEnabled();
     await expect(
       page
         .locator('button[data-testid^="warehouse-hub-filter-item-"]')
         .filter({ hasText: 'Andromeda Hub - HCM' })
-    ).toBeEnabled();
-    await expect(
-      page
-        .locator('button[data-testid^="warehouse-hub-filter-item-"]')
-        .filter({ hasText: 'Polaris Hub - Hưng Yên' })
     ).toBeEnabled();
     await page.keyboard.press('Escape');
 

@@ -66,6 +66,7 @@ export interface InboundVehicleGroup {
   driverName: string;
   tripCode: string;
   receiveDate?: string;
+  estimatedArrivalDate?: string | null;
   status: string;
   isTransfer: boolean;
   orders: any[];
@@ -1955,7 +1956,9 @@ export function WarehouseTripDetailModal({
                   </div>
                 </div>
 
-                {mode === 'INBOUND' &&
+                {isOpen &&
+                  !effectiveReadOnly &&
+                  mode === 'INBOUND' &&
                   (inboundBreakdown.unloadOrdersCount > 0 ||
                     inboundBreakdown.stayOrdersCount > 0) && (
                     <div className='flex flex-wrap items-center gap-1.5 px-2 py-1 bg-slate-50 dark:bg-slate-800/60 rounded-md border border-slate-200 dark:border-slate-700 text-[10px]'>
@@ -1989,29 +1992,6 @@ export function WarehouseTripDetailModal({
                   </div>
                 ) : isTallyMode && manifest ? (
                   <div className='space-y-1.5'>
-                    {!readOnly && (
-                      <div className='flex flex-wrap items-center gap-1.5 px-2 py-1 bg-slate-50 dark:bg-slate-800/60 rounded-md border border-slate-200 dark:border-slate-700 text-[10px]'>
-                        <div className='flex items-center gap-1 font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100/70 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-800'>
-                          <span>Dỡ tại kho này:</span>
-                          <span>
-                            {inboundBreakdown.unloadOrdersCount} đơn ({inboundBreakdown.unloadQty}{' '}
-                            kiện)
-                          </span>
-                        </div>
-                        <div className='flex items-center gap-1 text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700'>
-                          <span className='font-bold text-amber-700 dark:text-amber-400'>
-                            Tiếp tục trên xe:
-                          </span>
-                          <span>
-                            {inboundBreakdown.stayOrdersCount} đơn ({inboundBreakdown.stayQty} kiện
-                            {inboundBreakdown.stayDetailsText
-                              ? `: ${inboundBreakdown.stayDetailsText}`
-                              : ''}
-                            )
-                          </span>
-                        </div>
-                      </div>
-                    )}
                     <WarehouseTripTallyTable
                       lines={manifest.lines}
                       state={tally}

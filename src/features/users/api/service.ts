@@ -39,7 +39,16 @@ export async function getUsers(filters: UserFilters = {}): Promise<UsersResponse
   }
 
   if (filters.sort) {
-    params.sort = filters.sort;
+    const sortOptions = JSON.parse(filters.sort) as Array<{
+      id: string;
+      desc: boolean;
+    }>;
+    params.sort = JSON.stringify(
+      sortOptions.map(({ id, desc }) => ({
+        orderBy: id,
+        order: desc ? 'DESC' : 'ASC'
+      }))
+    );
   }
 
   const headers = getSuperAdminAuthHeaders();

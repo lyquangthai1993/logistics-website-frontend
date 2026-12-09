@@ -112,12 +112,9 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
   await expect(hubSelector).toContainText(hcmHub.name);
   await hubSelector.click();
   await expect(page.getByTestId('warehouse-hub-filter-item-all')).toHaveCount(0);
-  await expect(
-    page.locator('button[data-testid^="warehouse-hub-filter-item-"][disabled]')
-  ).toHaveCount(2);
-  await expect(
-    page.locator('button[data-testid^="warehouse-hub-filter-item-"]:not([disabled])')
-  ).toHaveCount(1);
+  const reportHubOptions = page.locator('button[data-testid^="warehouse-hub-filter-item-"]');
+  expect(await reportHubOptions.count()).toBeGreaterThan(0);
+  for (const option of await reportHubOptions.all()) await expect(option).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-testid^="regional-hub-"]')).toHaveCount(1);
   await expect(page.getByTestId(`regional-hub-${hcmHub.id}`)).toBeVisible();
