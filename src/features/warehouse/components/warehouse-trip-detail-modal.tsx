@@ -60,6 +60,16 @@ import {
 } from './warehouse-trip-tally-table';
 import { TripStopStatusBadge, toTripStopStatus } from './trip-stop-status-badge';
 
+function remainingReceiptQuantity(line: any): number {
+  if (line.remainingToReceive != null) return Math.max(0, Number(line.remainingToReceive) || 0);
+  if (line.inTransitQuantity != null) return Math.max(0, Number(line.inTransitQuantity) || 0);
+  const allocated = Number(
+    line.quantityAllocated ?? line.expectedQuantity ?? line.totalQuantity ?? 0
+  );
+  const received = Number(line.receivedQuantity ?? line.inboundQuantity ?? 0);
+  return Math.max(0, allocated - received);
+}
+
 export interface InboundVehicleGroup {
   groupKey: string;
   licensePlate: string;
@@ -678,7 +688,8 @@ export function WarehouseTripDetailModal({
             status: l.status,
             hubStatus: l.hubStatus,
             isReceivedInTrip: Boolean(
-              l.isReceivedHere ?? Number(l.receivedQuantity) > 0
+              remainingReceiptQuantity(l) <= 0 &&
+              (l.isReceivedHere ?? Number(l.receivedQuantity) > 0)
             )
           };
         });
@@ -694,7 +705,7 @@ export function WarehouseTripDetailModal({
     let discrepancyLines = 0;
     for (const l of manifest.lines) {
       const s = tally[l.id];
-      if (!s?.checked || l.isReceivedHere) continue;
+      if (!s?.checked || remainingReceiptQuantity(l) <= 0) continue;
       selected++;
       const qty = s.actualQuantity === '' ? 0 : Number(s.actualQuantity);
       actual += qty;
@@ -965,7 +976,8 @@ export function WarehouseTripDetailModal({
             status: o.status,
             hubStatus: o.hubStatus,
             isReceivedInTrip: Boolean(
-              o.isReceivedHere ?? Number(o.receivedQuantity) > 0
+              remainingReceiptQuantity(o) <= 0 &&
+              (o.isReceivedHere ?? Number(o.receivedQuantity) > 0)
             ),
             expectedInboundLicensePlate: expPlate
           };
@@ -1305,6 +1317,8 @@ export function WarehouseTripDetailModal({
         orders: rowsToConfirm.map((r) => ({
           id: r.id,
           orderCode: r.orderCode.trim().toUpperCase(),
+          actualQuantity: Math.max(0, Number(r.totalQuantity) - Number(r.inboundQuantity || 0)),
+          expectedQuantity: Math.max(0, Number(r.totalQuantity) - Number(r.inboundQuantity || 0)),
           goodsDescription: r.goodsDescription?.trim() || 'Hàng tiếp nhận kho',
           totalQuantity: Number(r.totalQuantity) > 0 ? Number(r.totalQuantity) : 1,
           totalWeight: Number(r.totalWeight) >= 0 ? Number(r.totalWeight) : 0,
@@ -1403,7 +1417,9 @@ export function WarehouseTripDetailModal({
   // 3. Kiểm đếm chọn lọc theo kho (chuyến nhiều điểm dỡ / hợp đồng đã khóa)
   const handleConfirmTally = async () => {
     if (!manifest) return;
-    const selectedLines = manifest.lines.filter((l) => tally[l.id]?.checked && !l.isReceivedHere);
+    const selectedLines = manifest.lines.filter(
+      (l) => tally[l.id]?.checked && remainingReceiptQuantity(l) > 0
+    );
 
     if (selectedLines.length === 0) {
       toast.error('Vui lòng chọn ít nhất 1 dòng hàng dỡ xuống tại kho này!');
@@ -2664,7 +2680,8 @@ export function WarehouseTripDetailModal({
                         </>
                       ) : (
                         <>
-                          <IconArrowRight className='mr-1 h-3.5 w-3.5' /> Xác nhận xe tiếp tục (0 đơn dỡ)
+                          <IconArrowRight className='mr-1 h-3.5 w-3.5' /> Xác nhận xe tiếp tục (0
+                          đơn dỡ)
                         </>
                       )}
                     </Button>
