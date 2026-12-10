@@ -677,7 +677,9 @@ export function WarehouseTripDetailModal({
             originalDeliveryAddress: l.originalDeliveryAddress || l.deliveryAddress || '',
             status: l.status,
             hubStatus: l.hubStatus,
-            isReceivedInTrip: Boolean(l.isReceivedHere || Number(l.receivedQuantity) > 0)
+            isReceivedInTrip: Boolean(
+              l.isReceivedHere ?? Number(l.receivedQuantity) > 0
+            )
           };
         });
         setRows(mappedFromManifest);
@@ -962,7 +964,9 @@ export function WarehouseTripDetailModal({
               (o.destinationHub ? { id: outHubId, name: o.destinationHub, code: '' } : null),
             status: o.status,
             hubStatus: o.hubStatus,
-            isReceivedInTrip: Boolean(o.isReceivedHere || Number(o.receivedQuantity) > 0),
+            isReceivedInTrip: Boolean(
+              o.isReceivedHere ?? Number(o.receivedQuantity) > 0
+            ),
             expectedInboundLicensePlate: expPlate
           };
         });
