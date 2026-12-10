@@ -341,7 +341,7 @@ export function AdminInterventionsPage() {
 
         <Card className='min-w-0'>
           <CardHeader className='flex flex-row items-start justify-between gap-2 p-2 pb-1'>
-            <div className='min-w-0'><CardTitle className='truncate text-sm'>{selected ? selected.code : 'Hồ sơ đối tượng'}</CardTitle><p className='mt-0.5 truncate text-[10px] text-muted-foreground'>{selected ? `${typeOptions.find((option) => option.value === selected.type)?.label} · ${selected.title}` : 'Chọn một kết quả để xem dữ liệu và lịch sử.'}</p></div>
+            <div className='min-w-0'><CardTitle className='truncate text-sm'>{selected ? selected.code : 'Thông tin chi tiết'}</CardTitle><p className='mt-0.5 truncate text-[10px] text-muted-foreground'>{selected ? `${typeOptions.find((option) => option.value === selected.type)?.label} · ${selected.title}` : 'Chọn kết quả để xem thông tin và lịch sử thay đổi.'}</p></div>
             {subject && <Badge variant={subject.deletedAt ? 'destructive' : 'secondary'}>{subject.deletedAt ? 'Đã xóa mềm' : statusLabel(subject.status || subject.type)}</Badge>}
           </CardHeader>
           <CardContent className='space-y-2 p-2 pt-0'>
