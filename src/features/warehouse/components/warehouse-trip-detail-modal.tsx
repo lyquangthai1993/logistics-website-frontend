@@ -2646,8 +2646,8 @@ export function WarehouseTripDetailModal({
                 {!effectiveReadOnly &&
                   !manifestPending &&
                   mode === 'INBOUND' &&
-                  !isTransferTrip &&
-                  isCurrentHubPending &&
+                  (toTripStopStatus(tripGroup?.status) === 'PENDING' ||
+                    toTripStopStatus(manifest?.currentHubStatus) === 'PENDING') &&
                   inboundBreakdown.unloadOrdersCount === 0 && (
                     <Button
                       type='button'
