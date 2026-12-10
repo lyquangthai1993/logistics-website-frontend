@@ -55,6 +55,8 @@ export interface TripManifestLine {
   inTransitQuantity: number;
   /** Quantity already received at the viewer hub from this trip */
   receivedQuantity: number;
+  /** Quantity still available for receipt from this trip at the current hub */
+  remainingToReceive?: number;
   isForCurrentHub: boolean;
   isReceivedHere: boolean;
   isContractLocked: boolean;

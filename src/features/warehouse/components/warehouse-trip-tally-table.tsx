@@ -24,11 +24,21 @@ export function expectedForLine(line: TripManifestLine): number {
   return line.inTransitQuantity > 0 ? line.inTransitQuantity : line.expectedQuantity;
 }
 
+function hasRemainingReceipt(line: TripManifestLine): boolean {
+  return Number(line.remainingToReceive ?? line.inTransitQuantity) > 0;
+}
+
+function remainingForLine(line: TripManifestLine): number {
+  return hasRemainingReceipt(line) ? Number(line.remainingToReceive ?? line.inTransitQuantity) : 0;
+}
+
 export function buildInitialTallyState(lines: TripManifestLine[]): TallyState {
   const state: TallyState = {};
   for (const l of lines) {
     const isTargetForThisHub =
-      l.isForCurrentHub && !l.isReceivedHere && l.deliveryMode !== 'DIRECT_CUSTOMER';
+      l.isForCurrentHub &&
+      remainingForLine(l) > 0 &&
+      (l.deliveryMode !== 'DIRECT_CUSTOMER' || l.receivedQuantity > 0);
     state[l.id] = {
       checked: isTargetForThisHub,
       actualQuantity: isTargetForThisHub ? expectedForLine(l) : '',
@@ -70,15 +80,20 @@ export function WarehouseTripTallyTable({
   const visibleLines = useMemo(
     () =>
       hideOtherHubs
-        ? lines.filter((l) => l.isForCurrentHub && l.deliveryMode !== 'DIRECT_CUSTOMER')
+        ? lines.filter(
+            (l) =>
+              l.isForCurrentHub && (l.deliveryMode !== 'DIRECT_CUSTOMER' || l.receivedQuantity > 0)
+          )
         : lines,
     [lines, hideOtherHubs]
   );
   const otherHubCount =
     lines.length -
-    lines.filter((l) => l.isForCurrentHub && l.deliveryMode !== 'DIRECT_CUSTOMER').length;
+    lines.filter(
+      (l) => l.isForCurrentHub && (l.deliveryMode !== 'DIRECT_CUSTOMER' || l.receivedQuantity > 0)
+    ).length;
 
-  const selectable = visibleLines.filter((l) => !l.isReceivedHere);
+  const selectable = visibleLines.filter(hasRemainingReceipt);
   const allChecked = selectable.length > 0 && selectable.every((l) => state[l.id]?.checked);
 
   const patch = (id: number, value: Partial<TallyLineState>) => {
@@ -159,7 +174,7 @@ export function WarehouseTripTallyTable({
                 const expected = expectedForLine(l);
                 const actual = s?.actualQuantity === '' ? 0 : Number(s?.actualQuantity ?? 0);
                 const diff = s?.checked ? actual - expected : 0;
-                const rowLocked = isEffectiveReadOnly || l.isReceivedHere;
+                const rowLocked = isEffectiveReadOnly || remainingForLine(l) <= 0;
                 const dim = !l.isForCurrentHub && !s?.checked;
                 return (
                   <tr
@@ -194,7 +209,7 @@ export function WarehouseTripTallyTable({
                       <div className='text-[11px] font-mono font-bold text-blue-700 dark:text-blue-300'>
                         {l.orderCode}
                       </div>
-                      {l.isReceivedHere && (
+                      {l.receivedQuantity > 0 && (
                         <Badge
                           variant='outline'
                           className='text-[10px] h-4 px-1 bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -305,7 +320,7 @@ export function WarehouseTripTallyTable({
                     <td className='py-1 px-1.5 text-right'>
                       {rowLocked || !s?.checked ? (
                         <span className='font-bold text-slate-800 dark:text-slate-200'>
-                          {l.isReceivedHere
+                          {l.receivedQuantity > 0 && remainingForLine(l) <= 0
                             ? `${l.receivedQuantity} kiện`
                             : s?.actualQuantity !== '' && s?.actualQuantity !== undefined
                               ? `${s.actualQuantity} kiện`
