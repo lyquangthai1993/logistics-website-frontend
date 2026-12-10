@@ -16,11 +16,15 @@ const META_THEME_COLORS = {
   dark: '#09090b'
 };
 
+const APP_TITLE = 'Spider Express TMS - Hệ Thống Quản Lý Vận Tải';
+const APP_ENV_LABEL = (process.env.NEXT_PUBLIC_LABEL_APP || '').trim().toUpperCase();
+const APP_TITLE_PREFIX = APP_ENV_LABEL ? `[${APP_ENV_LABEL}] ` : '';
+
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'),
   title: {
-    default: 'Spider Express TMS - Hệ Thống Quản Lý Vận Tải',
-    template: '%s | Spider Express TMS'
+    default: `${APP_TITLE_PREFIX}${APP_TITLE}`,
+    template: `${APP_TITLE_PREFIX}%s | Spider Express TMS`
   },
   description:
     'Hệ thống Quản lý Vận tải (TMS) chuyên nghiệp Spider Express - Quản lý đơn hàng, điều phối vận tải, quản lý đội xe và kho bãi.',
@@ -32,7 +36,7 @@ export const metadata: Metadata = {
     apple: [{ url: '/apple-icon.png?v=2', sizes: '180x180', type: 'image/png' }]
   },
   openGraph: {
-    title: 'Spider Express TMS - Hệ Thống Quản Lý Vận Tải',
+    title: `${APP_TITLE_PREFIX}${APP_TITLE}`,
     description:
       'Hệ thống Quản lý Vận tải (TMS) chuyên nghiệp Spider Express - Quản lý đơn hàng, điều phối vận tải, quản lý đội xe và kho bãi.',
     siteName: 'Spider Express TMS',
@@ -48,7 +52,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Spider Express TMS - Hệ Thống Quản Lý Vận Tải',
+    title: `${APP_TITLE_PREFIX}${APP_TITLE}`,
     description:
       'Hệ thống Quản lý Vận tải (TMS) chuyên nghiệp Spider Express - Quản lý đơn hàng, điều phối vận tải, quản lý đội xe và kho bãi.',
     images: ['/shadcn-dashboard.png']
