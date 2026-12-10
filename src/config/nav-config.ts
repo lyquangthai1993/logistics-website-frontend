@@ -100,15 +100,6 @@ export const navGroups: NavGroup[] = [
         access: { role: 'SUPER_ADMIN,REPORT_VIEWER' }
       },
       {
-        title: 'Hàng đợi chỉnh sửa',
-        url: '/dashboard/admin/edit-queue',
-        icon: 'edit',
-        shortcut: ['e', 'q'],
-        isActive: false,
-        items: [],
-        access: { role: 'SUPER_ADMIN' }
-      },
-      {
         title: 'Tra cứu & can thiệp',
         url: '/dashboard/admin/interventions',
         icon: 'edit',
