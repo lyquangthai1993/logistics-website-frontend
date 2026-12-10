@@ -1115,7 +1115,7 @@ function WarehouseInboundContent() {
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         onKeyDown={handleSearchKeyDown}
-                        placeholder='Tìm mã chuyến, xe, tài xế, mã đơn...'
+                        placeholder='Tìm mã chuyến, biển số xe, tài xế...'
                         className='pl-9 pr-8 h-8 text-xs w-full'
                       />
                       {search && (
