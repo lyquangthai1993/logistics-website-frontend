@@ -1533,25 +1533,27 @@ export function WarehouseTripDetailModal({
 
   // Hành động hoàn tất / bỏ qua xuất hàng
   const handleSkipAndFinish = async () => {
-    if (manifest?.tripCode) {
-      try {
-        await updateTransitStep(manifest.tripCode, {
-          step: 'INBOUND',
-          action: 'CONFIRM'
-        });
-      } catch {
-        // non-blocking
-      }
+    if (!manifest?.tripCode) return;
+    setIsConfirming(true);
+    try {
+      await updateTransitStep(manifest.tripCode, {
+        step: 'INBOUND',
+        action: 'CONFIRM'
+      });
+      toast.success(
+        `Đã hoàn tất điểm dừng cho chuyến xe ${tripGroup.tripCode}. Xe tiếp tục hành trình; không phát sinh phiếu nhập kho.`
+      );
+      await queryClient.invalidateQueries({ queryKey: tripManifestKeys.all });
+      await queryClient.invalidateQueries({
+        queryKey: ['warehouse', 'inbound-trips']
+      });
+      onSuccess?.();
+      onClose();
+    } catch (err) {
+      showApiErrorToast(err, 'Không thể xác nhận xe tiếp tục');
+    } finally {
+      setIsConfirming(false);
     }
-    toast.success(
-      `Đã hoàn tất tác nghiệp trạm cho chuyến xe ${tripGroup.tripCode}. Chuyến xe tiếp tục hành trình.`
-    );
-    await queryClient.invalidateQueries({ queryKey: tripManifestKeys.all });
-    await queryClient.invalidateQueries({
-      queryKey: ['warehouse', 'inbound-trips']
-    });
-    onSuccess?.();
-    onClose();
   };
 
   const handleSkipOutboundAndFinish = async () => {
@@ -2640,6 +2642,33 @@ export function WarehouseTripDetailModal({
                     )}
                   </Button>
                 )}
+
+                {!effectiveReadOnly &&
+                  !manifestPending &&
+                  mode === 'INBOUND' &&
+                  !isTransferTrip &&
+                  isCurrentHubPending &&
+                  inboundBreakdown.unloadOrdersCount === 0 && (
+                    <Button
+                      type='button'
+                      onClick={handleSkipAndFinish}
+                      disabled={isSaving || isConfirming}
+                      variant='outline'
+                      size='sm'
+                      className='h-7 text-xs font-semibold border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/40'
+                      title='Hoàn tất điểm dừng hiện tại; không tạo phiếu nhập kho vì không có hàng cần dỡ'
+                    >
+                      {isConfirming ? (
+                        <>
+                          <IconLoader2 className='mr-1 h-3.5 w-3.5 animate-spin' /> Đang xác nhận...
+                        </>
+                      ) : (
+                        <>
+                          <IconArrowRight className='mr-1 h-3.5 w-3.5' /> Xác nhận xe tiếp tục (0 đơn dỡ)
+                        </>
+                      )}
+                    </Button>
+                  )}
 
                 {!effectiveReadOnly && !manifestPending && !isTallyMode && (
                   <>
