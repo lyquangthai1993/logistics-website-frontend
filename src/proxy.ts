@@ -8,6 +8,7 @@ const roleRouteMap: Record<string, string[]> = {
   '/dashboard/admin/cronjobs': ['SUPER_ADMIN'],
   '/dashboard/admin/hub-transit-routes': ['SUPER_ADMIN'],
   '/dashboard/admin/hubs': ['SUPER_ADMIN'],
+  '/dashboard/admin/interventions': ['SUPER_ADMIN'],
   '/dashboard/admin/reports': ['SUPER_ADMIN', 'REPORT_VIEWER'],
   '/dashboard/admin': ['SUPER_ADMIN'],
   '/dashboard/users': ['SUPER_ADMIN'],
