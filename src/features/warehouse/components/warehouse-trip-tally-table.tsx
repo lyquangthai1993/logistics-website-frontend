@@ -32,6 +32,10 @@ function remainingForLine(line: TripManifestLine): number {
   return hasRemainingReceipt(line) ? Number(line.remainingToReceive ?? line.inTransitQuantity) : 0;
 }
 
+function expectedRemainingForLine(line: TripManifestLine): number {
+  return remainingForLine(line);
+}
+
 export function buildInitialTallyState(lines: TripManifestLine[]): TallyState {
   const state: TallyState = {};
   for (const l of lines) {
@@ -41,7 +45,7 @@ export function buildInitialTallyState(lines: TripManifestLine[]): TallyState {
       (l.deliveryMode !== 'DIRECT_CUSTOMER' || l.receivedQuantity > 0);
     state[l.id] = {
       checked: isTargetForThisHub,
-      actualQuantity: isTargetForThisHub ? expectedForLine(l) : '',
+      actualQuantity: isTargetForThisHub ? expectedRemainingForLine(l) : '',
       discrepancyReason: ''
     };
   }
@@ -171,7 +175,7 @@ export function WarehouseTripTallyTable({
             ) : (
               visibleLines.map((l, i) => {
                 const s = state[l.id];
-                const expected = expectedForLine(l);
+                const expected = expectedRemainingForLine(l);
                 const actual = s?.actualQuantity === '' ? 0 : Number(s?.actualQuantity ?? 0);
                 const diff = s?.checked ? actual - expected : 0;
                 const rowLocked = isEffectiveReadOnly || remainingForLine(l) <= 0;
@@ -194,7 +198,7 @@ export function WarehouseTripTallyTable({
                               actualQuantity:
                                 isChecked &&
                                 (s?.actualQuantity === '' || s?.actualQuantity === undefined)
-                                  ? expectedForLine(l)
+                                  ? expectedRemainingForLine(l)
                                   : s?.actualQuantity
                             });
                           }}
