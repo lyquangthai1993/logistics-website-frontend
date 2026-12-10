@@ -709,7 +709,7 @@ export function WarehouseTripDetailModal({
       selected++;
       const qty = s.actualQuantity === '' ? 0 : Number(s.actualQuantity);
       actual += qty;
-      if (qty !== expectedForLine(l)) discrepancyLines++;
+      if (qty !== remainingReceiptQuantity(l)) discrepancyLines++;
     }
     return { selected, actual, discrepancyLines };
   }, [manifest, tally]);
@@ -1436,7 +1436,7 @@ export function WarehouseTripDetailModal({
         toast.error(`Đơn ${l.orderCode}: Số kiện thực nhận phải lớn hơn 0!`);
         return;
       }
-      if (qty !== expectedForLine(l) && !s.discrepancyReason.trim()) {
+      if (qty !== remainingReceiptQuantity(l) && !s.discrepancyReason.trim()) {
         toast.error(`Đơn ${l.orderCode}: Vui lòng nhập lý do chênh lệch số kiện.`);
         return;
       }
@@ -1458,7 +1458,7 @@ export function WarehouseTripDetailModal({
             id: l.id,
             orderCode: l.orderCode,
             actualQuantity: qty,
-            expectedQuantity: expectedForLine(l),
+            expectedQuantity: remainingReceiptQuantity(l),
             discrepancyReason: s.discrepancyReason.trim() || undefined,
             ...(l.isContractLocked ? {} : { totalQuantity: qty })
           };
@@ -1503,7 +1503,7 @@ export function WarehouseTripDetailModal({
 
       if (onOpenReceipt && tripGroup) {
         const totalQty = selectedLines.reduce(
-          (sum, l) => sum + (Number(tally[l.id]?.actualQuantity) || expectedForLine(l)),
+          (sum, l) => sum + (Number(tally[l.id]?.actualQuantity) || remainingReceiptQuantity(l)),
           0
         );
         const totalWt = selectedLines.reduce((sum, l) => sum + (Number(l.totalWeight) || 0), 0);
@@ -1530,9 +1530,9 @@ export function WarehouseTripDetailModal({
           goodsDescription: goodsDesc,
           orders: selectedLines.map((l) => ({
             ...l,
-            quantity: Number(tally[l.id]?.actualQuantity) || expectedForLine(l),
-            inboundQuantity: Number(tally[l.id]?.actualQuantity) || expectedForLine(l),
-            totalQuantity: Number(tally[l.id]?.actualQuantity) || expectedForLine(l),
+            quantity: Number(tally[l.id]?.actualQuantity) || remainingReceiptQuantity(l),
+            inboundQuantity: Number(tally[l.id]?.actualQuantity) || remainingReceiptQuantity(l),
+            totalQuantity: Number(tally[l.id]?.actualQuantity) || remainingReceiptQuantity(l),
             deliveryAddress: l.deliveryAddress || l.originalDeliveryAddress,
             notes: tally[l.id]?.discrepancyReason || l.notes
           }))
