@@ -153,7 +153,8 @@ test('five new inbound trips can finish receiving without resubmitting prior rec
       .filter({ hasText: /PHIẾU NHẬP KHO|Phiếu nhập kho/i })
       .first();
     await expect(receipt).toBeVisible({ timeout: 20000 });
-    await expect(receipt.locator('table tbody tr').first()).toContainText(created.orders.find((order) => order.id === finalOrderIds[0])!.orderCode);
+    const finalOrderCode = created.orders.find((order) => order.id === finalOrderIds[0])!.orderCode;
+    await expect(receipt.locator('table tbody tr').filter({ hasText: finalOrderCode })).toHaveCount(1);
     if (tripNumber === 5) {
       await receipt.screenshot({ path: path.join(EVIDENCE_DIR, 'five_inbound_trips_final_receipt.png') });
     }
