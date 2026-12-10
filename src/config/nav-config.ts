@@ -109,6 +109,15 @@ export const navGroups: NavGroup[] = [
         access: { role: 'SUPER_ADMIN' }
       },
       {
+        title: 'Tra cứu & can thiệp',
+        url: '/dashboard/admin/interventions',
+        icon: 'edit',
+        shortcut: ['a', 'i'],
+        isActive: false,
+        items: [],
+        access: { role: 'SUPER_ADMIN' }
+      },
+      {
         title: 'Theo dõi TRIP theo ngày',
         url: '/dashboard/admin/reports/trips',
         icon: 'trips',
