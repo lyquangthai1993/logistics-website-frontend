@@ -989,18 +989,23 @@ export function WarehouseTripDetailModal({
 
   if (!tripGroup) return null;
 
+  const canEditCompletedInbound = isAdmin && isCurrentHubCompleted;
+  const confirmableInboundRows = canEditCompletedInbound
+    ? rows
+    : rows.filter((row) => !row.isReceivedInTrip);
+
   // Validation function
-  const validateForm = (): boolean => {
+  const validateForm = (rowsToValidate: WarehouseRowItem[] = rows): boolean => {
     if (!licensePlate.trim()) {
       toast.error('Vui lòng nhập biển số xe tiếp nhận hàng!');
       return false;
     }
-    if (rows.length === 0) {
+    if (rowsToValidate.length === 0) {
       toast.error('Chuyến xe cần ít nhất một dòng hàng hóa!');
       return false;
     }
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i];
+    for (let i = 0; i < rowsToValidate.length; i++) {
+      const r = rowsToValidate[i];
       if (!r.orderCode || !r.orderCode.trim()) {
         toast.error(`Dòng số ${i + 1} chưa có mã vận đơn! Vui lòng nhập mã vận đơn.`);
         return false;
@@ -1270,7 +1275,17 @@ export function WarehouseTripDetailModal({
 
   // 2. Xác nhận kiểm đếm & Nhập kho (Confirm All to INBOUND status)
   const handleConfirmInbound = async () => {
-    if (!validateForm()) return;
+    // A warehouse operator may confirm a trip in several batches. Do not send
+    // rows that already have an inbound receipt back to the history-protected
+    // endpoint; the backend correctly rejects attempts to rewrite those rows.
+    const rowsToConfirm = canEditCompletedInbound
+      ? rows
+      : rows.filter((row) => !row.isReceivedInTrip);
+    if (rowsToConfirm.length === 0) {
+      toast.info('Các dòng hàng của chuyến này đã được nhập kho.');
+      return;
+    }
+    if (!validateForm(rowsToConfirm)) return;
 
     setIsConfirming(true);
     const token = tokenManager.getAccessToken();
@@ -1283,7 +1298,7 @@ export function WarehouseTripDetailModal({
         receiveDate,
         targetStatus: 'INBOUND',
         keepTripPending: false,
-        orders: rows.map((r) => ({
+        orders: rowsToConfirm.map((r) => ({
           id: r.id,
           orderCode: r.orderCode.trim().toUpperCase(),
           goodsDescription: r.goodsDescription?.trim() || 'Hàng tiếp nhận kho',
@@ -1314,7 +1329,7 @@ export function WarehouseTripDetailModal({
       }
 
       toast.success(
-        `Đã xác nhận kiểm đếm và tiếp nhận thành công ${rows.length} đơn hàng của xe ${licensePlate.trim().toUpperCase()} vào kho!`
+        `Đã xác nhận kiểm đếm và tiếp nhận thành công ${rowsToConfirm.length} đơn hàng của xe ${licensePlate.trim().toUpperCase()} vào kho!`
       );
       setForceCompleted(true);
       setIsReopenedByAdmin(false);
@@ -1335,14 +1350,14 @@ export function WarehouseTripDetailModal({
       onSuccess?.();
 
       if (onOpenReceipt && tripGroup) {
-        const totalQty = rows.reduce(
+        const totalQty = rowsToConfirm.reduce(
           (sum, r) => sum + (Number(r.totalQuantity) > 0 ? Number(r.totalQuantity) : 1),
           0
         );
-        const totalWt = rows.reduce((sum, r) => sum + (Number(r.totalWeight) || 0), 0);
-        const totalVol = rows.reduce((sum, r) => sum + (Number(r.totalVolume) || 0), 0);
+        const totalWt = rowsToConfirm.reduce((sum, r) => sum + (Number(r.totalWeight) || 0), 0);
+        const totalVol = rowsToConfirm.reduce((sum, r) => sum + (Number(r.totalVolume) || 0), 0);
         const descs = Array.from(
-          new Set(rows.map((r) => r.goodsDescription).filter((x): x is string => !!x))
+          new Set(rowsToConfirm.map((r) => r.goodsDescription).filter((x): x is string => !!x))
         );
         const goodsDesc: string =
           descs.length === 1
@@ -1362,7 +1377,7 @@ export function WarehouseTripDetailModal({
           totalWeight: totalWt > 0 ? totalWt : tripGroup.totalWeight,
           totalVolume: totalVol > 0 ? totalVol : tripGroup.totalVolume,
           goodsDescription: goodsDesc,
-          orders: rows.map((r) => ({
+          orders: rowsToConfirm.map((r) => ({
             ...r,
             quantity: Number(r.totalQuantity) > 0 ? Number(r.totalQuantity) : 1,
             inboundQuantity: Number(r.totalQuantity) > 0 ? Number(r.totalQuantity) : 1,
@@ -2627,7 +2642,7 @@ export function WarehouseTripDetailModal({
                     <Button
                       type='button'
                       onClick={handleConfirmInbound}
-                      disabled={isSaving || isConfirming || rows.length === 0}
+                      disabled={isSaving || isConfirming || confirmableInboundRows.length === 0}
                       className={cn(
                         'h-7 text-white px-2.5 font-bold shadow-xs text-xs',
                         isCurrentHubCompleted && isAdmin
@@ -2647,7 +2662,7 @@ export function WarehouseTripDetailModal({
                       ) : (
                         <>
                           <IconCircleCheck className='mr-1 h-3.5 w-3.5 text-emerald-400' /> Xác nhận
-                          nhập kho
+                          nhập kho ({confirmableInboundRows.length} dòng)
                         </>
                       )}
                     </Button>
