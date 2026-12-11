@@ -62,12 +62,18 @@ function getCurrentMonthRange(): { fromDate: string; toDate: string } {
   };
 }
 
+function getBusinessToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+}
+
 function getCurrentMonthToDateRange(): { fromDate: string; toDate: string } {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return { fromDate: `${year}-${month}-01`, toDate: `${year}-${month}-${day}` };
+  const today = getBusinessToday();
+  return { fromDate: `${today.slice(0, 7)}-01`, toDate: today };
 }
 
 function resolveOrderProvince(order: any): string {
@@ -348,9 +354,10 @@ export default function WarehouseOrdersPage() {
       const storageFeeWarnings: any[][] = [['HUB', 'MÃ VẬN ĐƠN', 'LÝ DO CẦN ĐỐI SOÁT']];
       if (statusFilter === 'INBOUND' && feePeriod) {
         const feeHeaders = [
-          'HUB', 'MÃ VẬN ĐƠN', 'MÃ LÔ FIFO', 'NGÀY NHẬP LÔ', 'MÃ HÓA ĐƠN NHẬP',
-          'KHỐI LƯỢNG NHẬP (KG)', 'KHỐI LƯỢNG ĐÃ XUẤT (KG)', 'KHỐI LƯỢNG CÒN LẠI (KG)',
-          'SỐ NGÀY LƯU', 'SỐ NGÀY TÍNH PHÍ', 'TẠM TÍNH PHÍ (VND)', 'TRẠNG THÁI DỮ LIỆU', 'GHI CHÚ'
+          'HUB', 'MÃ VẬN ĐƠN', 'MÃ LÔ FIFO', 'NGÀY NHẬP LÔ', 'NGÀY TÍNH PHÍ',
+          'SỐ NGÀY LƯU TÍNH ĐẾN NGÀY ĐÓ', 'SỐ NGÀY MIỄN PHÍ', 'SỐ NGÀY TÍNH PHÍ',
+          'KHỐI LƯỢNG TÍNH PHÍ (KG)', 'ĐƠN GIÁ (VND/TẤN/NGÀY)',
+          'PHÍ CHÍNH XÁC TRƯỚC LÀM TRÒN (VND)', 'TRẠNG THÁI / GHI CHÚ'
         ];
         const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
         let hubs: Array<{ id: number; name: string }> = [];
@@ -368,7 +375,7 @@ export default function WarehouseOrdersPage() {
           else hubs = [{ id: 0, name: currentHubName || 'Hub của tôi' }];
         }
 
-        const feeResults: Array<{ hub: any; unavailable: string; rows: any[]; warnings: any[] }> = [];
+        const feeResults: Array<{ hub: any; unavailable: string; rows: any[]; dailyCharges: any[]; warnings: any[] }> = [];
         for (let offset = 0; offset < hubs.length; offset += 3) {
           const hubBatch = hubs.slice(offset, offset + 3);
           const batchResults = await Promise.all(hubBatch.map(async (hub) => {
@@ -379,13 +386,19 @@ export default function WarehouseOrdersPage() {
             const errorPayload = await feeResponse.json().catch(() => ({}));
             const detail = errorPayload?.message || errorPayload?.data?.message || '';
             if (feeResponse.status === 409) {
-              return { hub, unavailable: detail || 'Hub chưa bật theo dõi phí lưu kho.', rows: [] as any[], warnings: [] as any[] };
+              return { hub, unavailable: detail || 'Hub chưa bật theo dõi phí lưu kho.', rows: [] as any[], dailyCharges: [] as any[], warnings: [] as any[] };
             }
             throw new Error(detail || `Không thể tải dữ liệu phí lưu kho của ${hub.name}.`);
           }
           const payload = await feeResponse.json();
           const report = payload?.data?.data ?? payload?.data ?? payload;
-          return { hub: report.hub || hub, unavailable: '', rows: Array.isArray(report.rows) ? report.rows : [], warnings: Array.isArray(report.warnings) ? report.warnings : [] };
+          return {
+            hub: report.hub || hub,
+            unavailable: '',
+            rows: Array.isArray(report.rows) ? report.rows : [],
+            dailyCharges: Array.isArray(report.dailyCharges) ? report.dailyCharges : [],
+            warnings: Array.isArray(report.warnings) ? report.warnings : []
+          };
           }));
           feeResults.push(...batchResults);
         }
@@ -393,19 +406,35 @@ export default function WarehouseOrdersPage() {
         for (const result of feeResults) {
           for (const warning of result.warnings) storageFeeWarnings.push([result.hub.name, warning.orderCode, warning.message]);
           if (result.unavailable) {
-            storageFeeRows.push([result.hub.name, '', '', '', '', '', '', '', '', '', '', 'CHƯA KHẢ DỤNG', result.unavailable]);
+            storageFeeRows.push([result.hub.name, '', '', '', '', '', '', '', '', '', '', `CHƯA KHẢ DỤNG: ${result.unavailable}`]);
             continue;
           }
-          for (const lot of result.rows) {
+          for (const charge of result.dailyCharges) {
             storageFeeRows.push([
-              result.hub.name, lot.orderCode, lot.lotKey, lot.inboundDate, lot.inboundInvoiceCode || '',
-              Number(lot.receivedWeightKg) || 0, Number(lot.exportedWeightKg) || 0,
-              Number(lot.remainingWeightKg) || 0, Number(lot.selectedStoredDays) || 0,
-              Number(lot.selectedBillableDays) || 0, lot.qualityStatus === 'NEEDS_RECONCILIATION' ? '' : Number(lot.feeVnd) || 0,
-              lot.qualityStatus || 'OK', lot.warning || ''
+              result.hub.name,
+              charge.orderCode,
+              charge.lotKey,
+              charge.inboundDate,
+              charge.chargeDate,
+              Number(charge.lotAgeDays) || 0,
+              Number(charge.freeDays) || 0,
+              1,
+              Number(charge.weightKg) || 0,
+              Number(charge.feePerTonDay) || 0,
+              Number(charge.exactFeeVnd) || 0,
+              ''
             ]);
           }
         }
+        const detailRows = storageFeeRows.slice(1).filter((row) => row[1]);
+        const unavailableRows = storageFeeRows.slice(1).filter((row) => !row[1]);
+        detailRows.sort((a, b) =>
+          String(a[1]).localeCompare(String(b[1]), 'vi') ||
+          String(a[4]).localeCompare(String(b[4])) ||
+          String(a[3]).localeCompare(String(b[3])) ||
+          String(a[2]).localeCompare(String(b[2]))
+        );
+        storageFeeRows = [feeHeaders, ...detailRows, ...unavailableRows];
       }
 
       const pad = (n: number) => String(n).padStart(2, '0');
@@ -884,9 +913,8 @@ export default function WarehouseOrdersPage() {
       if (statusFilter === 'INBOUND' && feePeriod) {
         const feeSheet = XLSX.utils.aoa_to_sheet(storageFeeRows);
         feeSheet['!cols'] = [
-          { wch: 24 }, { wch: 22 }, { wch: 24 }, { wch: 16 }, { wch: 20 },
-          { wch: 22 }, { wch: 24 }, { wch: 24 }, { wch: 16 }, { wch: 20 },
-          { wch: 22 }, { wch: 24 }, { wch: 48 }
+          { wch: 24 }, { wch: 22 }, { wch: 24 }, { wch: 16 }, { wch: 16 },
+          { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 24 }, { wch: 26 }, { wch: 38 }, { wch: 48 }
         ];
         XLSX.utils.book_append_sheet(wb, feeSheet, 'Tạm tính phí lưu kho');
         if (storageFeeWarnings.length > 1) {
@@ -1605,15 +1633,15 @@ export default function WarehouseOrdersPage() {
               <p className='mt-1 text-xs text-slate-500'>Khoảng ngày được tính bao gồm cả ngày bắt đầu và ngày kết thúc. Mặc định là đầu tháng đến hôm nay.</p>
               <div className='mt-4 grid grid-cols-2 gap-3'>
                 <label className='space-y-1 text-xs font-semibold'>Từ ngày
-                  <input type='date' value={storageExportRange.fromDate} onChange={(e) => setStorageExportRange((r) => ({ ...r, fromDate: e.target.value }))} className='h-9 w-full rounded border bg-white px-2 dark:border-slate-700 dark:bg-slate-800' />
+                  <input type='date' max={getBusinessToday()} value={storageExportRange.fromDate} onChange={(e) => setStorageExportRange((r) => ({ ...r, fromDate: e.target.value }))} className='h-9 w-full rounded border bg-white px-2 dark:border-slate-700 dark:bg-slate-800' />
                 </label>
                 <label className='space-y-1 text-xs font-semibold'>Đến ngày
-                  <input type='date' value={storageExportRange.toDate} onChange={(e) => setStorageExportRange((r) => ({ ...r, toDate: e.target.value }))} className='h-9 w-full rounded border bg-white px-2 dark:border-slate-700 dark:bg-slate-800' />
+                  <input type='date' max={getBusinessToday()} value={storageExportRange.toDate} onChange={(e) => setStorageExportRange((r) => ({ ...r, toDate: e.target.value }))} className='h-9 w-full rounded border bg-white px-2 dark:border-slate-700 dark:bg-slate-800' />
                 </label>
               </div>
               <div className='mt-5 flex justify-end gap-2'>
                 <Button variant='outline' size='sm' onClick={() => setShowStorageExportRange(false)}>Hủy</Button>
-                <Button size='sm' disabled={!storageExportRange.fromDate || !storageExportRange.toDate || storageExportRange.fromDate > storageExportRange.toDate} onClick={() => {
+                <Button size='sm' disabled={!storageExportRange.fromDate || !storageExportRange.toDate || storageExportRange.fromDate > storageExportRange.toDate || storageExportRange.toDate > getBusinessToday()} onClick={() => {
                   setShowStorageExportRange(false);
                   void handleExportStoredOrdersExcel(storageExportRange);
                 }}>Xuất Excel</Button>
