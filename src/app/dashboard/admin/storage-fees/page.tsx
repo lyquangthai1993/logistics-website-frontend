@@ -104,7 +104,7 @@ export default function WarehouseStorageFeeSettingsPage() {
     if (
       !hubId ||
       !window.confirm(
-        'Bật theo dõi phí từ hôm nay? Tồn hiện có sẽ được ghi nhận làm lô mở đầu và được miễn phí trong 7 ngày.'
+        'Bật theo dõi phí từ hôm nay? Tồn hợp lệ sẽ được ghi nhận làm lô mở đầu; các mã không hợp lệ sẽ được đưa vào danh sách cần đối soát.'
       )
     )
       return;
@@ -229,6 +229,17 @@ export default function WarehouseStorageFeeSettingsPage() {
                   Miễn phí bắt đầu lại từ ngày bật tính năng; không tính phí ngược về trước ngày
                   này.
                 </p>
+                {(configuration.activation.exceptions?.length ?? 0) > 0 && (
+                  <div className='mt-2 rounded border border-amber-400 bg-amber-50 p-2 text-amber-950'>
+                    <p className='font-semibold'>Mã cần đối soát ({configuration.activation.exceptionCount})</p>
+                    <p>Các mã này chưa được tính phí do tồn mở đầu không hợp lệ.</p>
+                    <ul className='mt-1 max-h-48 list-disc overflow-y-auto pl-5'>
+                      {configuration.activation.exceptions?.map((item) => (
+                        <li key={item.orderCode}><strong>{item.orderCode}</strong>: {item.message}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </section>
             )}
 

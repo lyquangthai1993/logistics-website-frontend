@@ -95,6 +95,8 @@ export type StorageFeeConfiguration = {
     openingWeightKg: string;
     activatedAt: string;
     activatedByUserId: number | null;
+    exceptionCount?: number;
+    exceptions?: Array<{ orderId: number; orderCode: string; message: string }>;
   };
   versions: Array<{
     id: number;

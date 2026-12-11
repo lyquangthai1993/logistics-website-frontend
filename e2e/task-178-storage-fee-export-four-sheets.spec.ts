@@ -15,9 +15,14 @@ const TODAY = new Intl.DateTimeFormat('en-CA', {
 test('Task 178: xuất lưu kho giữ ba sheet hiện có và thêm sheet phí', async ({ page }) => {
   test.setTimeout(90_000);
   await loginAs(page, USER_WAREHOUSE_HCM, BASE_URL);
+  const ordersLoaded = page.waitForResponse((response) =>
+    response.url().includes('/warehouse/orders?') && response.status() === 200
+  );
   await page.goto(`${BASE_URL}/dashboard/warehouse/orders`, { waitUntil: 'domcontentloaded' });
+  await ordersLoaded;
   await expect(page.getByTestId('warehouse-tab-inbound')).toBeVisible();
   await page.getByTestId('warehouse-tab-inbound').click();
+  await expect(page.getByTestId('export-stored-orders-excel-btn')).toContainText('lưu kho');
 
   await page.getByTestId('export-stored-orders-excel-btn').click();
   const dialog = page.getByRole('dialog', { name: 'Chọn khoảng thời gian tính phí lưu kho' });

@@ -345,6 +345,7 @@ export default function WarehouseOrdersPage() {
       const orders: any[] = resData?.data ?? [];
 
       let storageFeeRows: any[][] = [];
+      const storageFeeWarnings: any[][] = [['HUB', 'MÃ VẬN ĐƠN', 'LÝ DO CẦN ĐỐI SOÁT']];
       if (statusFilter === 'INBOUND' && feePeriod) {
         const feeHeaders = [
           'HUB', 'MÃ VẬN ĐƠN', 'MÃ LÔ FIFO', 'NGÀY NHẬP LÔ', 'MÃ HÓA ĐƠN NHẬP',
@@ -367,7 +368,7 @@ export default function WarehouseOrdersPage() {
           else hubs = [{ id: 0, name: currentHubName || 'Hub của tôi' }];
         }
 
-        const feeResults: Array<{ hub: any; unavailable: string; rows: any[] }> = [];
+        const feeResults: Array<{ hub: any; unavailable: string; rows: any[]; warnings: any[] }> = [];
         for (let offset = 0; offset < hubs.length; offset += 3) {
           const hubBatch = hubs.slice(offset, offset + 3);
           const batchResults = await Promise.all(hubBatch.map(async (hub) => {
@@ -378,18 +379,19 @@ export default function WarehouseOrdersPage() {
             const errorPayload = await feeResponse.json().catch(() => ({}));
             const detail = errorPayload?.message || errorPayload?.data?.message || '';
             if (feeResponse.status === 409) {
-              return { hub, unavailable: detail || 'Hub chưa bật theo dõi phí lưu kho.', rows: [] as any[] };
+              return { hub, unavailable: detail || 'Hub chưa bật theo dõi phí lưu kho.', rows: [] as any[], warnings: [] as any[] };
             }
             throw new Error(detail || `Không thể tải dữ liệu phí lưu kho của ${hub.name}.`);
           }
           const payload = await feeResponse.json();
           const report = payload?.data?.data ?? payload?.data ?? payload;
-          return { hub: report.hub || hub, unavailable: '', rows: Array.isArray(report.rows) ? report.rows : [] };
+          return { hub: report.hub || hub, unavailable: '', rows: Array.isArray(report.rows) ? report.rows : [], warnings: Array.isArray(report.warnings) ? report.warnings : [] };
           }));
           feeResults.push(...batchResults);
         }
         storageFeeRows = [feeHeaders];
         for (const result of feeResults) {
+          for (const warning of result.warnings) storageFeeWarnings.push([result.hub.name, warning.orderCode, warning.message]);
           if (result.unavailable) {
             storageFeeRows.push([result.hub.name, '', '', '', '', '', '', '', '', '', '', 'CHƯA KHẢ DỤNG', result.unavailable]);
             continue;
@@ -399,7 +401,7 @@ export default function WarehouseOrdersPage() {
               result.hub.name, lot.orderCode, lot.lotKey, lot.inboundDate, lot.inboundInvoiceCode || '',
               Number(lot.receivedWeightKg) || 0, Number(lot.exportedWeightKg) || 0,
               Number(lot.remainingWeightKg) || 0, Number(lot.selectedStoredDays) || 0,
-              Number(lot.selectedBillableDays) || 0, Number(lot.feeVnd) || 0,
+              Number(lot.selectedBillableDays) || 0, lot.qualityStatus === 'NEEDS_RECONCILIATION' ? '' : Number(lot.feeVnd) || 0,
               lot.qualityStatus || 'OK', lot.warning || ''
             ]);
           }
@@ -887,6 +889,11 @@ export default function WarehouseOrdersPage() {
           { wch: 22 }, { wch: 24 }, { wch: 48 }
         ];
         XLSX.utils.book_append_sheet(wb, feeSheet, 'Tạm tính phí lưu kho');
+        if (storageFeeWarnings.length > 1) {
+          const warningSheet = XLSX.utils.aoa_to_sheet(storageFeeWarnings);
+          warningSheet['!cols'] = [{ wch: 24 }, { wch: 24 }, { wch: 80 }];
+          XLSX.utils.book_append_sheet(wb, warningSheet, 'Cần đối soát');
+        }
       }
 
       const hubFileSlug = normalizeNoDiacritics(hubTitle);
