@@ -11,6 +11,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
     const handleGlobalClick = (e: MouseEvent) => {
       const toastEl = (e.target as HTMLElement).closest('[data-sonner-toast]');
       if (toastEl) {
+        if ((e.target as HTMLElement).closest('button, a, [role="button"]')) return;
         const id = toastEl.getAttribute('data-id');
         if (id) {
           toast.dismiss(id);
