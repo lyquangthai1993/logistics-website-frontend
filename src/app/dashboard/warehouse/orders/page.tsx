@@ -62,6 +62,14 @@ function getCurrentMonthRange(): { fromDate: string; toDate: string } {
   };
 }
 
+function getCurrentMonthToDateRange(): { fromDate: string; toDate: string } {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return { fromDate: `${year}-${month}-01`, toDate: `${year}-${month}-${day}` };
+}
+
 function resolveOrderProvince(order: any): string {
   const directProvince =
     order.province || order.destinationHubEntity?.city || order.destinationProvince;
@@ -222,6 +230,8 @@ export default function WarehouseOrdersPage() {
   }>({ total: 0, totalPages: 1 });
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [storageExportRange, setStorageExportRange] = useState(getCurrentMonthToDateRange);
+  const [showStorageExportRange, setShowStorageExportRange] = useState(false);
   const [printData, setPrintData] = useState<PalletLabelData | null>(null);
 
   // Waybill Detail Modal State
@@ -266,7 +276,7 @@ export default function WarehouseOrdersPage() {
   };
 
   /** Xử lý xuất danh sách đơn hàng theo trạng thái Tab đang chọn ra file Excel */
-  const handleExportStoredOrdersExcel = async () => {
+  const handleExportStoredOrdersExcel = async (feePeriod?: { fromDate: string; toDate: string }) => {
     if (isExporting) return;
     setIsExporting(true);
 
@@ -333,6 +343,68 @@ export default function WarehouseOrdersPage() {
 
       const resData = await res.json();
       const orders: any[] = resData?.data ?? [];
+
+      let storageFeeRows: any[][] = [];
+      if (statusFilter === 'INBOUND' && feePeriod) {
+        const feeHeaders = [
+          'HUB', 'MÃ VẬN ĐƠN', 'MÃ LÔ FIFO', 'NGÀY NHẬP LÔ', 'MÃ HÓA ĐƠN NHẬP',
+          'KHỐI LƯỢNG NHẬP (KG)', 'KHỐI LƯỢNG ĐÃ XUẤT (KG)', 'KHỐI LƯỢNG CÒN LẠI (KG)',
+          'SỐ NGÀY LƯU', 'SỐ NGÀY TÍNH PHÍ', 'TẠM TÍNH PHÍ (VND)', 'TRẠNG THÁI DỮ LIỆU', 'GHI CHÚ'
+        ];
+        const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+        let hubs: Array<{ id: number; name: string }> = [];
+        if (hubId && hubId !== 'ALL') {
+          hubs = [{ id: Number(hubId), name: currentHubName || `Hub ${hubId}` }];
+        } else if (isAdmin) {
+          const hubsResponse = await fetch('/api/v1/hubs/active', { headers });
+          if (!hubsResponse.ok) throw new Error('Không tải được danh sách Hub để tính phí lưu kho.');
+          const hubsPayload = await hubsResponse.json();
+          const activeHubs = hubsPayload?.data?.data ?? hubsPayload?.data ?? hubsPayload;
+          hubs = Array.isArray(activeHubs) ? activeHubs.map((h: any) => ({ id: Number(h.id), name: String(h.name || `Hub ${h.id}`) })) : [];
+        } else {
+          const ownHubId = Number(user?.hubId ?? user?.hub?.id);
+          if (ownHubId) hubs = [{ id: ownHubId, name: currentHubName || `Hub ${ownHubId}` }];
+          else hubs = [{ id: 0, name: currentHubName || 'Hub của tôi' }];
+        }
+
+        const feeResults: Array<{ hub: any; unavailable: string; rows: any[] }> = [];
+        for (let offset = 0; offset < hubs.length; offset += 3) {
+          const hubBatch = hubs.slice(offset, offset + 3);
+          const batchResults = await Promise.all(hubBatch.map(async (hub) => {
+            const feeQuery = new URLSearchParams({ fromDate: feePeriod.fromDate, toDate: feePeriod.toDate });
+            if (hub.id > 0) feeQuery.set('hubId', String(hub.id));
+          const feeResponse = await fetch(`/api/v1/warehouse/storage-fees/export?${feeQuery}`, { headers });
+          if (!feeResponse.ok) {
+            const errorPayload = await feeResponse.json().catch(() => ({}));
+            const detail = errorPayload?.message || errorPayload?.data?.message || '';
+            if (feeResponse.status === 409) {
+              return { hub, unavailable: detail || 'Hub chưa bật theo dõi phí lưu kho.', rows: [] as any[] };
+            }
+            throw new Error(detail || `Không thể tải dữ liệu phí lưu kho của ${hub.name}.`);
+          }
+          const payload = await feeResponse.json();
+          const report = payload?.data?.data ?? payload?.data ?? payload;
+          return { hub: report.hub || hub, unavailable: '', rows: Array.isArray(report.rows) ? report.rows : [] };
+          }));
+          feeResults.push(...batchResults);
+        }
+        storageFeeRows = [feeHeaders];
+        for (const result of feeResults) {
+          if (result.unavailable) {
+            storageFeeRows.push([result.hub.name, '', '', '', '', '', '', '', '', '', '', 'CHƯA KHẢ DỤNG', result.unavailable]);
+            continue;
+          }
+          for (const lot of result.rows) {
+            storageFeeRows.push([
+              result.hub.name, lot.orderCode, lot.lotKey, lot.inboundDate, lot.inboundInvoiceCode || '',
+              Number(lot.receivedWeightKg) || 0, Number(lot.exportedWeightKg) || 0,
+              Number(lot.remainingWeightKg) || 0, Number(lot.selectedStoredDays) || 0,
+              Number(lot.selectedBillableDays) || 0, Number(lot.feeVnd) || 0,
+              lot.qualityStatus || 'OK', lot.warning || ''
+            ]);
+          }
+        }
+      }
 
       const pad = (n: number) => String(n).padStart(2, '0');
       const now = new Date();
@@ -807,6 +879,16 @@ export default function WarehouseOrdersPage() {
       ];
       XLSX.utils.book_append_sheet(wb, wsSlide3, 'Slide 3 - Khối & Tấn Theo Ngày');
 
+      if (statusFilter === 'INBOUND' && feePeriod) {
+        const feeSheet = XLSX.utils.aoa_to_sheet(storageFeeRows);
+        feeSheet['!cols'] = [
+          { wch: 24 }, { wch: 22 }, { wch: 24 }, { wch: 16 }, { wch: 20 },
+          { wch: 22 }, { wch: 24 }, { wch: 24 }, { wch: 16 }, { wch: 20 },
+          { wch: 22 }, { wch: 24 }, { wch: 48 }
+        ];
+        XLSX.utils.book_append_sheet(wb, feeSheet, 'Tạm tính phí lưu kho');
+      }
+
       const hubFileSlug = normalizeNoDiacritics(hubTitle);
       const fileName = `Bao_cao_don_hang_${tabConfig.fileSlug}_${hubFileSlug}_${dateStr}.xlsx`;
 
@@ -1170,7 +1252,14 @@ export default function WarehouseOrdersPage() {
             <Button
               variant='outline'
               size='sm'
-              onClick={handleExportStoredOrdersExcel}
+              onClick={() => {
+                if (statusFilter === 'INBOUND') {
+                  setStorageExportRange(getCurrentMonthToDateRange());
+                  setShowStorageExportRange(true);
+                } else {
+                  void handleExportStoredOrdersExcel();
+                }
+              }}
               disabled={isExporting}
               className='h-8 text-xs font-bold border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/40 dark:text-emerald-400 dark:hover:bg-emerald-950/40 shadow-sm'
               title={
@@ -1501,6 +1590,30 @@ export default function WarehouseOrdersPage() {
             </div>
           </CardContent>
         </Card>
+
+        {showStorageExportRange && (
+          <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4' role='dialog' aria-modal='true' aria-labelledby='storage-export-range-title'>
+            <div className='w-full max-w-md rounded-lg border bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+              <h2 id='storage-export-range-title' className='text-base font-bold text-[#0F3D62] dark:text-blue-300'>Chọn khoảng thời gian tính phí lưu kho</h2>
+              <p className='mt-1 text-xs text-slate-500'>Khoảng ngày được tính bao gồm cả ngày bắt đầu và ngày kết thúc. Mặc định là đầu tháng đến hôm nay.</p>
+              <div className='mt-4 grid grid-cols-2 gap-3'>
+                <label className='space-y-1 text-xs font-semibold'>Từ ngày
+                  <input type='date' value={storageExportRange.fromDate} onChange={(e) => setStorageExportRange((r) => ({ ...r, fromDate: e.target.value }))} className='h-9 w-full rounded border bg-white px-2 dark:border-slate-700 dark:bg-slate-800' />
+                </label>
+                <label className='space-y-1 text-xs font-semibold'>Đến ngày
+                  <input type='date' value={storageExportRange.toDate} onChange={(e) => setStorageExportRange((r) => ({ ...r, toDate: e.target.value }))} className='h-9 w-full rounded border bg-white px-2 dark:border-slate-700 dark:bg-slate-800' />
+                </label>
+              </div>
+              <div className='mt-5 flex justify-end gap-2'>
+                <Button variant='outline' size='sm' onClick={() => setShowStorageExportRange(false)}>Hủy</Button>
+                <Button size='sm' disabled={!storageExportRange.fromDate || !storageExportRange.toDate || storageExportRange.fromDate > storageExportRange.toDate} onClick={() => {
+                  setShowStorageExportRange(false);
+                  void handleExportStoredOrdersExcel(storageExportRange);
+                }}>Xuất Excel</Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Modal In Tem A4 */}
         <PalletLabelA4Modal
