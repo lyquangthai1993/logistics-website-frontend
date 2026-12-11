@@ -282,6 +282,7 @@ export function StorageFeeReportPage() {
               onChange={(event) => {
                 setReport(null);
                 setFromDate(event.target.value);
+                setPage(1);
               }}
               className='h-8 w-40 text-xs'
             />
@@ -298,6 +299,7 @@ export function StorageFeeReportPage() {
               onChange={(event) => {
                 setReport(null);
                 setToDate(event.target.value);
+                setPage(1);
               }}
               className='h-8 w-40 text-xs'
             />
