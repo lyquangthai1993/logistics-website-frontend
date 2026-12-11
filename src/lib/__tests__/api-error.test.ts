@@ -1,6 +1,6 @@
 // @ts-ignore
 import { describe, it, expect } from 'bun:test';
-import { formatApiError } from '../api-error';
+import { formatApiError, getSingleOrderCode } from '../api-error';
 
 describe('formatApiError Sanitization and Localization Tests', () => {
   it('should translate uniform auth errors (incorrectEmailOrPassword) and prioritize friendly message', () => {
@@ -86,5 +86,15 @@ describe('formatApiError Sanitization and Localization Tests', () => {
   it('should return fallback message when error is null or undefined', () => {
     expect(formatApiError(null, 'Lỗi mặc định')).toBe('Lỗi mặc định');
     expect(formatApiError(undefined)).toBe('Đã xảy ra lỗi. Vui lòng thử lại sau.');
+  });
+
+  it('should expose a copyable order code only when exactly one unique code is present', () => {
+    expect(getSingleOrderCode('Đơn NDA2607-8892 không tồn tại.')).toBe('NDA2607-8892');
+    expect(getSingleOrderCode('Đơn NDA2607-8892.A đang lỗi.')).toBe('NDA2607-8892.A');
+    expect(getSingleOrderCode('NDA2607-8892 và NDA2608-0126 bị lỗi.')).toBeNull();
+    expect(getSingleOrderCode('NDA2607-8892 xuất hiện hai lần: NDA2607-8892.')).toBe(
+      'NDA2607-8892'
+    );
+    expect(getSingleOrderCode('Yêu cầu không hợp lệ.')).toBeNull();
   });
 });

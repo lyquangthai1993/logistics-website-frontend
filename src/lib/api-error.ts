@@ -1,4 +1,14 @@
+import { createElement } from 'react';
 import { toast } from 'sonner';
+import { ErrorToastActions } from '@/components/ui/error-toast-actions';
+
+const ORDER_CODE_PATTERN = /\b[A-Z]{1,8}\d{4,8}-\d{2,8}(?:\.[A-Z0-9]+)?\b/gi;
+
+export function getSingleOrderCode(message: string): string | null {
+  const matches = [...message.matchAll(ORDER_CODE_PATTERN)].map((match) => match[0]);
+  const uniqueMatches = [...new Set(matches)];
+  return uniqueMatches.length === 1 ? uniqueMatches[0] : null;
+}
 
 export interface PaginatedMeta {
   total?: number;
@@ -157,10 +167,7 @@ export function formatApiError(
     if (err.message === 'Network Error') {
       return 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại kết nối mạng.';
     }
-    if (
-      err.message.includes('ThrottlerException') ||
-      err.message.includes('Too Many Requests')
-    ) {
+    if (err.message.includes('ThrottlerException') || err.message.includes('Too Many Requests')) {
       return ERROR_CODE_TRANSLATIONS['Too Many Requests'];
     }
     return err.message;
@@ -184,8 +191,17 @@ export function showApiErrorToast(
   error: unknown,
   fallbackMessage = 'Đã xảy ra lỗi. Vui lòng thử lại sau.'
 ): void {
-  const message = formatApiError(error, fallbackMessage);
-  toast.error(message);
+  showErrorToast(formatApiError(error, fallbackMessage));
+}
+
+export function showErrorToast(message: string): void {
+  toast.error(message, {
+    description: createElement(ErrorToastActions, {
+      message,
+      orderCode: getSingleOrderCode(message)
+    }),
+    duration: 12_000
+  });
 }
 
 /**

@@ -77,6 +77,15 @@ export const navGroups: NavGroup[] = [
         access: { role: 'SUPER_ADMIN,WAREHOUSE_MANAGER' }
       },
       {
+        title: 'Phí lưu kho',
+        url: '/dashboard/warehouse/storage-fees',
+        icon: 'trendingUp',
+        shortcut: ['w', 'f'],
+        isActive: false,
+        items: [],
+        access: { role: 'SUPER_ADMIN,WAREHOUSE_MANAGER' }
+      },
+      {
         title: 'Chuyển đổi Excel',
         url: '/dashboard/warehouse/excel-converter',
         icon: 'table',
@@ -131,6 +140,15 @@ export const navGroups: NavGroup[] = [
         url: '/dashboard/admin/hubs',
         icon: 'mapPin',
         shortcut: ['h', 'b'],
+        isActive: false,
+        items: [],
+        access: { role: 'SUPER_ADMIN' }
+      },
+      {
+        title: 'Cấu hình phí lưu kho',
+        url: '/dashboard/admin/storage-fees',
+        icon: 'settings',
+        shortcut: ['a', 'f'],
         isActive: false,
         items: [],
         access: { role: 'SUPER_ADMIN' }

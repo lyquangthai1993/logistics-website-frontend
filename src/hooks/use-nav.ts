@@ -37,13 +37,14 @@ export function useFilteredNavItems(items: NavItem[]) {
       return items.filter((item) => item.url === '/dashboard/admin/reports');
     }
 
-    // Role WAREHOUSE_MANAGER is strictly restricted to only 3 warehouse pages
+    // Role WAREHOUSE_MANAGER only sees assigned warehouse operations and storage fees.
     if (accessContext.role === 'WAREHOUSE_MANAGER') {
       const allowedUrls = new Set([
         '/dashboard/warehouse/inbound',
         '/dashboard/warehouse/outbound',
         '/dashboard/warehouse/orders',
-        '/dashboard/warehouse/excel-converter'
+        '/dashboard/warehouse/excel-converter',
+        '/dashboard/warehouse/storage-fees'
       ]);
       return items.filter((item) => allowedUrls.has(item.url));
     }
