@@ -48,7 +48,7 @@ test('Task 177: Super Admin cấu hình, thủ kho đối soát Hub thật và E
   const hubCode = `E2E-FEE-${suffix.slice(-8)}`;
   const userName = `fee${suffix.slice(-8)}`;
   const userEmail = `storage-fee-${suffix}@example.test`;
-  const userPassword = `fee-${suffix}-Pass!`;
+  const userPassword = `${userName}#Test177`;
   const formulaOrderCode = `=1+1-${suffix}`;
   const today = todayInVietnam();
 
