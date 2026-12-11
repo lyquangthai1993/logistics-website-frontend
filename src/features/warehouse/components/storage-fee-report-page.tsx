@@ -84,6 +84,9 @@ export function StorageFeeReportPage() {
     }),
     [hubId, fromDate, toDate, appliedSearch, page]
   );
+  const queryKey = JSON.stringify(query);
+  const selectedQueryKey = useRef(queryKey);
+  selectedQueryKey.current = queryKey;
 
   useEffect(() => {
     if (!isSuperAdmin) return;
@@ -94,6 +97,7 @@ export function StorageFeeReportPage() {
 
   const loadReport = useCallback(async () => {
     const requestId = ++reportRequestId.current;
+    const requestedQueryKey = queryKey;
     if (!hubId) {
       setReport(null);
       setLoading(false);
@@ -103,16 +107,18 @@ export function StorageFeeReportPage() {
     setLoading(true);
     try {
       const nextReport = await getStorageFeeReport(query);
-      if (requestId === reportRequestId.current) setReport(nextReport);
+      if (requestId === reportRequestId.current && selectedQueryKey.current === requestedQueryKey)
+        setReport(nextReport);
     } catch (error) {
-      if (requestId === reportRequestId.current) {
+      if (requestId === reportRequestId.current && selectedQueryKey.current === requestedQueryKey) {
         setReport(null);
         showApiErrorToast(error, 'Không thể tải báo cáo phí lưu kho.');
       }
     } finally {
-      if (requestId === reportRequestId.current) setLoading(false);
+      if (requestId === reportRequestId.current && selectedQueryKey.current === requestedQueryKey)
+        setLoading(false);
     }
-  }, [hubId, query]);
+  }, [hubId, query, queryKey]);
 
   useEffect(() => {
     void loadReport();
