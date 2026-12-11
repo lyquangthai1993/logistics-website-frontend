@@ -173,7 +173,7 @@ export function StorageFeeReportPage() {
         'Ngày miễn phí áp dụng': excelSafeText(row.freeDaysSummary),
         'Ngày tính phí trong kỳ': row.selectedBillableDays,
         'Đơn giá VND/tấn/ngày': excelSafeText(row.rateSummary),
-        'Phí lưu kho (VND)': row.feeVnd,
+        'Phí lưu kho (VND)': row.qualityStatus === 'OK' ? row.feeVnd : null,
         'Đối soát': row.qualityStatus === 'OK' ? 'Khớp' : 'Cần đối soát',
         'Ghi chú': excelSafeText(row.warning)
       }));
@@ -382,8 +382,8 @@ export function StorageFeeReportPage() {
                 aria-label='Dữ liệu cần đối soát'
               >
                 <h2 className='font-semibold'>Có giao dịch cần đối soát</h2>
-                <ul className='mt-1 list-inside list-disc'>
-                  {report.warnings.slice(0, 8).map((warning) => (
+                <ul className='mt-1 max-h-60 list-inside list-disc overflow-y-auto'>
+                  {report.warnings.map((warning) => (
                     <li key={`${warning.orderId}-${warning.message}`}>
                       <span className='font-medium'>{warning.orderCode}:</span> {warning.message}
                     </li>
@@ -483,7 +483,7 @@ export function StorageFeeReportPage() {
                             {row.rateSummary || '—'}
                           </td>
                           <td className='whitespace-nowrap px-1.5 py-1 text-right font-semibold'>
-                            {moneyFormat.format(row.feeVnd)}
+                            {row.qualityStatus === 'OK' ? moneyFormat.format(row.feeVnd) : '—'}
                           </td>
                           <td className='px-1.5 py-1'>
                             {row.qualityStatus === 'OK' ? (
