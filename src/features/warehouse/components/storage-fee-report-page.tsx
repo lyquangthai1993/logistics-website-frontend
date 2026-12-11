@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
 import { IconDownload, IconRefresh, IconSettings } from '@tabler/icons-react';
@@ -64,6 +64,7 @@ export function StorageFeeReportPage() {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const reportRequestId = useRef(0);
 
   // The auth store can hydrate after this page's first render. Keep a
   // warehouse manager's selected Hub in sync once the authenticated user loads.
@@ -92,18 +93,24 @@ export function StorageFeeReportPage() {
   }, [isSuperAdmin]);
 
   const loadReport = useCallback(async () => {
+    const requestId = ++reportRequestId.current;
     if (!hubId) {
       setReport(null);
+      setLoading(false);
       return;
     }
+    setReport(null);
     setLoading(true);
     try {
-      setReport(await getStorageFeeReport(query));
+      const nextReport = await getStorageFeeReport(query);
+      if (requestId === reportRequestId.current) setReport(nextReport);
     } catch (error) {
-      setReport(null);
-      showApiErrorToast(error, 'Không thể tải báo cáo phí lưu kho.');
+      if (requestId === reportRequestId.current) {
+        setReport(null);
+        showApiErrorToast(error, 'Không thể tải báo cáo phí lưu kho.');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === reportRequestId.current) setLoading(false);
     }
   }, [hubId, query]);
 
@@ -116,6 +123,7 @@ export function StorageFeeReportPage() {
       showErrorToast('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');
       return;
     }
+    setReport(null);
     setPage(1);
     setAppliedSearch(search.trim());
     setReloadKey((value) => value + 1);
@@ -238,6 +246,7 @@ export function StorageFeeReportPage() {
                 id='storage-fee-hub'
                 value={hubId}
                 onChange={(event) => {
+                  setReport(null);
                   setHubId(event.target.value);
                   setPage(1);
                 }}
@@ -270,7 +279,10 @@ export function StorageFeeReportPage() {
               type='date'
               value={fromDate}
               max={today}
-              onChange={(event) => setFromDate(event.target.value)}
+              onChange={(event) => {
+                setReport(null);
+                setFromDate(event.target.value);
+              }}
               className='h-8 w-40 text-xs'
             />
           </div>
@@ -283,7 +295,10 @@ export function StorageFeeReportPage() {
               type='date'
               value={toDate}
               max={today}
-              onChange={(event) => setToDate(event.target.value)}
+              onChange={(event) => {
+                setReport(null);
+                setToDate(event.target.value);
+              }}
               className='h-8 w-40 text-xs'
             />
           </div>
@@ -308,13 +323,21 @@ export function StorageFeeReportPage() {
           <Button
             size='sm'
             variant='outline'
-            onClick={() => setReloadKey((value) => value + 1)}
+            onClick={() => {
+              setReport(null);
+              setReloadKey((value) => value + 1);
+            }}
             disabled={loading}
             aria-label='Làm mới báo cáo'
           >
             <IconRefresh className='size-4' />
           </Button>
-          <Button size='sm' variant='outline' onClick={exportExcel} disabled={!hubId || exporting}>
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={exportExcel}
+            disabled={!hubId || !report || loading || exporting}
+          >
             <IconDownload className='mr-1 size-4' />
             {exporting ? 'Đang xuất…' : 'Xuất Excel'}
           </Button>

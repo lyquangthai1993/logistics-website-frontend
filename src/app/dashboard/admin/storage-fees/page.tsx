@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import PageContainer from '@/components/layout/page-container';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,9 @@ export default function WarehouseStorageFeeSettingsPage() {
   const [effectiveFrom, setEffectiveFrom] = useState(todayInVietnam);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const configurationRequestId = useRef(0);
+  const selectedHubId = useRef(hubId);
+  selectedHubId.current = hubId;
 
   useEffect(() => {
     getActiveHubs()
@@ -43,23 +46,31 @@ export default function WarehouseStorageFeeSettingsPage() {
   }, []);
 
   const loadConfiguration = useCallback(async () => {
+    const requestId = ++configurationRequestId.current;
+    const requestedHubId = hubId;
     if (!hubId) {
       setConfiguration(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     try {
       const data = await getStorageFeeConfiguration(hubId);
+      if (requestId !== configurationRequestId.current || selectedHubId.current !== requestedHubId)
+        return;
       setConfiguration(data);
       const active = data.versions.find((version) => version.effectiveFrom <= todayInVietnam());
       setFee(active?.feePerTonDay ?? '7000');
       setFreeDays(String(active?.freeDays ?? 7));
       setEffectiveFrom(todayInVietnam());
     } catch (error) {
+      if (requestId !== configurationRequestId.current || selectedHubId.current !== requestedHubId)
+        return;
       setConfiguration(null);
       showApiErrorToast(error, 'Không thể tải cấu hình của Hub.');
     } finally {
-      setLoading(false);
+      if (requestId === configurationRequestId.current && selectedHubId.current === requestedHubId)
+        setLoading(false);
     }
   }, [hubId]);
 
@@ -72,15 +83,16 @@ export default function WarehouseStorageFeeSettingsPage() {
       showErrorToast('Vui lòng kiểm tra đơn giá và số ngày miễn phí.');
       return;
     }
+    const targetHubId = hubId;
     setSaving(true);
     try {
-      await saveStorageFeeConfiguration(hubId, {
+      await saveStorageFeeConfiguration(targetHubId, {
         feePerTonDay: fee,
         freeDays: Number(freeDays),
         effectiveFrom
       });
       toast.success('Đã lưu phiên bản cấu hình mới.');
-      await loadConfiguration();
+      if (selectedHubId.current === targetHubId) await loadConfiguration();
     } catch (error) {
       showApiErrorToast(error, 'Không thể lưu cấu hình phí.');
     } finally {
@@ -96,11 +108,12 @@ export default function WarehouseStorageFeeSettingsPage() {
       )
     )
       return;
+    const targetHubId = hubId;
     setSaving(true);
     try {
-      await activateStorageFeeHub(hubId);
+      await activateStorageFeeHub(targetHubId);
       toast.success('Đã bật theo dõi phí và chốt lượng tồn mở đầu.');
-      await loadConfiguration();
+      if (selectedHubId.current === targetHubId) await loadConfiguration();
     } catch (error) {
       showApiErrorToast(error, 'Không thể bật theo dõi phí cho Hub.');
     } finally {
@@ -121,7 +134,13 @@ export default function WarehouseStorageFeeSettingsPage() {
           <select
             id='fee-config-hub'
             value={hubId}
-            onChange={(event) => setHubId(event.target.value)}
+            onChange={(event) => {
+              setConfiguration(null);
+              setLoading(Boolean(event.target.value));
+              setFee('7000');
+              setFreeDays('7');
+              setHubId(event.target.value);
+            }}
             className='h-8 w-full max-w-md rounded-md border bg-background px-2 text-xs'
           >
             <option value=''>Chọn Hub</option>
@@ -182,7 +201,7 @@ export default function WarehouseStorageFeeSettingsPage() {
                 </div>
               </div>
               <div className='mt-2 flex flex-wrap gap-2'>
-                <Button size='sm' onClick={save} disabled={saving || loading}>
+                <Button size='sm' onClick={save} disabled={saving || loading || !configuration}>
                   Lưu phiên bản
                 </Button>
                 {!configuration.activated && (
@@ -190,7 +209,7 @@ export default function WarehouseStorageFeeSettingsPage() {
                     size='sm'
                     variant='outline'
                     onClick={activate}
-                    disabled={saving || loading}
+                    disabled={saving || loading || !configuration}
                   >
                     Bật theo dõi phí
                   </Button>
