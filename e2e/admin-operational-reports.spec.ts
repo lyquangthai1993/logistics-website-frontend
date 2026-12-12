@@ -257,8 +257,10 @@ test.describe('[Super Admin] Báo cáo vận hành Hub & Quản trị Cronjob (0
     const previewBox = page.getByTestId('rerun-window-preview');
     await expect(previewBox).toContainText('3 ngày');
     await expect(previewBox).toContainText(
-      '18:00 (6:00 PM) ngày 31/10/2026 → 18:00 (6:00 PM) ngày 03/11/2026'
+      'ngày 31/10/2026 → ngày 03/11/2026'
     );
+    await expect(previewBox).not.toContainText('18:00');
+    await expect(previewBox).not.toContainText('6:00 PM');
 
     // Thực thi chạy lại Cronjob cho khoảng ngày 01/11/2026 -> 03/11/2026
     const rerunResponsePromise = page.waitForResponse(

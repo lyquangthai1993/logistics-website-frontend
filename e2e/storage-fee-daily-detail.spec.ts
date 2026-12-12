@@ -40,11 +40,19 @@ test('stored order export keeps existing sheets and details storage fees by day'
     ])
   );
 
+  for (const sheetName of workbook.SheetNames) {
+    const rows: unknown[][] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+      header: 1
+    });
+    expect(String(rows[0]?.[0])).toContain('Khoảng thời gian xuất:');
+  }
+
   const feeRows: unknown[][] = XLSX.utils.sheet_to_json(
     workbook.Sheets['Tạm tính phí lưu kho'],
     { header: 1 }
   );
-  expect(feeRows[0]).toEqual([
+  expect(feeRows[0][0]).toContain('Khoảng thời gian xuất:');
+  expect(feeRows[1]).toEqual([
     'HUB',
     'MÃ VẬN ĐƠN',
     'MÃ LÔ FIFO',
@@ -59,7 +67,7 @@ test('stored order export keeps existing sheets and details storage fees by day'
     'TRẠNG THÁI / GHI CHÚ'
   ]);
 
-  const detailRows = feeRows.slice(1).filter((row) => row[1]);
+  const detailRows = feeRows.slice(2).filter((row) => row[1]);
   for (let index = 1; index < detailRows.length; index += 1) {
     const previous = detailRows[index - 1];
     const current = detailRows[index];

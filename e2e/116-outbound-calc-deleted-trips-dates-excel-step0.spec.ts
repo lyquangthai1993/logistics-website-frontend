@@ -430,13 +430,15 @@ test.describe.serial(
       // Sheet 1 remains 100% compatible with existing header row rules
       const sheet1 = workbook.Sheets[workbook.SheetNames[0]];
       const rows1 = XLSX.utils.sheet_to_json<any[]>(sheet1, { header: 1, defval: '' });
-      expect(rows1[0][0]).toBe('STT');
-      expect(rows1[0][1]).toBe('MÃ VẬN ĐƠN');
+      expect(String(rows1[0][0])).toContain('Khoảng thời gian xuất:');
+      expect(rows1[1][0]).toBe('STT');
+      expect(rows1[1][1]).toBe('MÃ VẬN ĐƠN');
 
       // Sheet 2: Daily CBM statistics
       const sheet2 = workbook.Sheets['Slide 2 - CBM Theo Ngày'];
       const rows2 = XLSX.utils.sheet_to_json<any[]>(sheet2, { header: 1, defval: '' });
-      expect(rows2[0]).toEqual([
+      expect(String(rows2[0][0])).toContain('Khoảng thời gian xuất:');
+      expect(rows2[1]).toEqual([
         'STT',
         'NGÀY CẬP NHẬT',
         'NGÀY TRONG THÁNG',
@@ -452,7 +454,8 @@ test.describe.serial(
       // Sheet 3: Daily & Monthly CBM + Tons statistics
       const sheet3 = workbook.Sheets['Slide 3 - Khối & Tấn Theo Ngày'];
       const rows3 = XLSX.utils.sheet_to_json<any[]>(sheet3, { header: 1, defval: '' });
-      expect(rows3[0]).toEqual([
+      expect(String(rows3[0][0])).toContain('Khoảng thời gian xuất:');
+      expect(rows3[1]).toEqual([
         'STT',
         'NGÀY CẬP NHẬT',
         'THÁNG',

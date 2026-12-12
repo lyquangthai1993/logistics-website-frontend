@@ -285,7 +285,7 @@ function computeRangeWindowPreview(
   const orderedFrom = daysList[0];
   const orderedTo = daysList[daysList.length - 1];
   const prevStartYmd = shiftDateYmd(orderedFrom, -1);
-  const windowLabel = `18:00 (6:00 PM) ngày ${formatDateVn(prevStartYmd)} → 18:00 (6:00 PM) ngày ${formatDateVn(orderedTo)}`;
+  const windowLabel = `ngày ${formatDateVn(prevStartYmd)} → ngày ${formatDateVn(orderedTo)}`;
 
   return {
     orderedFrom,
