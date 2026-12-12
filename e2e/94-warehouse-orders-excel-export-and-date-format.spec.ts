@@ -60,11 +60,11 @@ test.describe.serial('Warehouse Orders — Excel Export Clean Header/Footer & Da
     await loginAs(page, USER_WAREHOUSE_HCM, BASE_URL);
     await page.goto(`${BASE_URL}/dashboard/warehouse/orders`, { waitUntil: 'domcontentloaded' });
 
-    // Đợi bảng dữ liệu hiển thị
-    await page.waitForSelector('table tbody tr', { timeout: 15000 });
+    // Wait for loaded data rows; the aggregate and loading rows render before API data arrives.
+    const dateCells = page.locator('table tbody tr.group.cursor-pointer td:nth-child(2)');
+    await expect(dateCells.first()).toHaveText(/^\d{2}\/\d{2}\/\d{4}$/);
 
     // Kiểm tra các ô ngày nhập trên giao diện (bỏ giờ, chỉ có DD/MM/YYYY)
-    const dateCells = page.locator('table tbody tr td:nth-child(2)');
     const count = await dateCells.count();
     expect(count).toBeGreaterThan(0);
 
@@ -97,8 +97,9 @@ test.describe.serial('Warehouse Orders — Excel Export Clean Header/Footer & Da
 
     expect(sheetData.length).toBeGreaterThan(1);
 
-    // Dòng đầu tiên (Row 1 / Index 0) BẮT BUỘC là header của bảng dữ liệu, không có metadata
-    const headerRow = sheetData[0];
+    // Sheet header includes the selected export period, followed by the data table header.
+    expect(String(sheetData[0]?.[0])).toContain('Khoảng thời gian xuất:');
+    const headerRow = sheetData[1];
     expect(headerRow[0]).toBe('STT');
     expect(headerRow[1]).toBe('MÃ VẬN ĐƠN');
     expect(headerRow[2]).toBe('NGÀY NHẬP KHO');

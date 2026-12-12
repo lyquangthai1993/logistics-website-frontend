@@ -76,6 +76,45 @@ function getCurrentMonthToDateRange(): { fromDate: string; toDate: string } {
   return { fromDate: `${today.slice(0, 7)}-01`, toDate: today };
 }
 
+function formatExportPeriodDate(date: string): string {
+  const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : date;
+}
+
+function addExportPeriodHeader(sheet: XLSX.WorkSheet, label: string) {
+  const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1');
+  const existingMerges = sheet['!merges'] || [];
+  for (let row = range.e.r; row >= range.s.r; row -= 1) {
+    for (let column = range.e.c; column >= range.s.c; column -= 1) {
+      const currentAddress = XLSX.utils.encode_cell({ r: row, c: column });
+      const cell = sheet[currentAddress];
+      if (!cell) continue;
+      sheet[XLSX.utils.encode_cell({ r: row + 1, c: column })] = cell;
+      delete sheet[currentAddress];
+    }
+  }
+
+  const headerAddress = XLSX.utils.encode_cell({ r: range.s.r, c: range.s.c });
+  sheet[headerAddress] = { t: 's', v: label };
+  sheet['!ref'] = XLSX.utils.encode_range({
+    s: range.s,
+    e: { r: range.e.r + 1, c: range.e.c }
+  });
+  sheet['!merges'] = [
+    ...existingMerges.map(({ s, e }) => ({
+      s: { ...s, r: s.r + 1 },
+      e: { ...e, r: e.r + 1 }
+    })),
+    { s: range.s, e: { r: range.s.r, c: range.e.c } }
+  ];
+  if (sheet['!autofilter']?.ref) {
+    const autoFilterRange = XLSX.utils.decode_range(sheet['!autofilter'].ref);
+    autoFilterRange.s.r += 1;
+    autoFilterRange.e.r += 1;
+    sheet['!autofilter'].ref = XLSX.utils.encode_range(autoFilterRange);
+  }
+}
+
 function resolveOrderProvince(order: any): string {
   const directProvince =
     order.province || order.destinationHubEntity?.city || order.destinationProvince;
@@ -922,6 +961,19 @@ export default function WarehouseOrdersPage() {
           warningSheet['!cols'] = [{ wch: 24 }, { wch: 24 }, { wch: 80 }];
           XLSX.utils.book_append_sheet(wb, warningSheet, 'Cần đối soát');
         }
+      }
+
+      const periodFrom = feePeriod?.fromDate ?? fromDate;
+      const periodTo = feePeriod?.toDate ?? toDate;
+      const periodLabel = periodFrom && periodTo
+        ? `Khoảng thời gian xuất: ${formatExportPeriodDate(periodFrom)} → ${formatExportPeriodDate(periodTo)}`
+        : periodFrom
+          ? `Khoảng thời gian xuất: từ ${formatExportPeriodDate(periodFrom)}`
+          : periodTo
+            ? `Khoảng thời gian xuất: đến ${formatExportPeriodDate(periodTo)}`
+            : 'Khoảng thời gian xuất: Toàn bộ dữ liệu';
+      for (const sheetName of wb.SheetNames) {
+        addExportPeriodHeader(wb.Sheets[sheetName], periodLabel);
       }
 
       const hubFileSlug = normalizeNoDiacritics(hubTitle);
