@@ -102,7 +102,9 @@ export type StorageFeeConfiguration = {
     id: number;
     feePerTonDay: string;
     freeDays: number;
-    effectiveFrom: string;
+    fromDate: string;
+    toDate: string | null;
+    effectiveFrom?: string;
     changedByUserId: number | null;
     changedByName: string | null;
     source: string;
@@ -120,12 +122,28 @@ export async function getStorageFeeConfiguration(hubId: string) {
 
 export async function saveStorageFeeConfiguration(
   hubId: string,
-  value: { feePerTonDay: string; freeDays: number; effectiveFrom: string }
+  value: {
+    feePerTonDay: string;
+    freeDays: number;
+    fromDate: string;
+    toDate: string | null;
+  }
 ) {
   const response = await apiClient.post<ApiResponse<StorageFeeConfiguration['versions'][number]>>(
     `/api/v1/warehouse/storage-fees/config/${hubId}`,
     value
   );
+  return unwrap(response);
+}
+
+export async function updateStorageFeeConfigurationPeriod(
+  hubId: string,
+  configId: number,
+  toDate: string | null
+) {
+  const response = await apiClient.patch<
+    ApiResponse<{ id: number; hubId: number; fromDate: string; toDate: string | null }>
+  >(`/api/v1/warehouse/storage-fees/config/${hubId}/${configId}/period`, { toDate });
   return unwrap(response);
 }
 
