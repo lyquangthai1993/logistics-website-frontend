@@ -11,6 +11,7 @@ import {
   getActiveHubs,
   getStorageFeeConfiguration,
   saveStorageFeeConfiguration,
+  updateStorageFeeConfigurationPeriod,
   type StorageFeeConfiguration
 } from '@/features/warehouse/api/storage-fees';
 
@@ -29,7 +30,10 @@ export default function WarehouseStorageFeeSettingsPage() {
   const [configuration, setConfiguration] = useState<StorageFeeConfiguration | null>(null);
   const [fee, setFee] = useState('7000');
   const [freeDays, setFreeDays] = useState('7');
-  const [effectiveFrom, setEffectiveFrom] = useState(todayInVietnam);
+  const [fromDate, setFromDate] = useState(todayInVietnam);
+  const [toDate, setToDate] = useState('');
+  const [periodDrafts, setPeriodDrafts] = useState<Record<number, string>>({});
+  const [savingPeriodId, setSavingPeriodId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const configurationRequestId = useRef(0);
@@ -59,10 +63,15 @@ export default function WarehouseStorageFeeSettingsPage() {
       if (requestId !== configurationRequestId.current || selectedHubId.current !== requestedHubId)
         return;
       setConfiguration(data);
-      const active = data.versions.find((version) => version.effectiveFrom <= todayInVietnam());
+      const today = todayInVietnam();
+      const active = data.versions.find(
+        (version) => version.fromDate <= today && (!version.toDate || version.toDate >= today)
+      );
       setFee(active?.feePerTonDay ?? '7000');
       setFreeDays(String(active?.freeDays ?? 7));
-      setEffectiveFrom(todayInVietnam());
+      setFromDate(today);
+      setToDate('');
+      setPeriodDrafts({});
     } catch (error) {
       if (requestId !== configurationRequestId.current || selectedHubId.current !== requestedHubId)
         return;
@@ -79,8 +88,22 @@ export default function WarehouseStorageFeeSettingsPage() {
   }, [loadConfiguration]);
 
   const save = async () => {
-    if (!hubId || !/^(?:0|[1-9]\d{0,17})(?:\.\d{1,6})?$/.test(fee) || !/^\d+$/.test(freeDays)) {
-      showErrorToast('Vui lòng kiểm tra đơn giá và số ngày miễn phí.');
+    if (
+      !hubId ||
+      !/^(?:0|[1-9]\d{0,17})(?:\.\d{1,6})?$/.test(fee) ||
+      !/^\d+$/.test(freeDays) ||
+      !fromDate ||
+      (toDate && toDate < fromDate)
+    ) {
+      showErrorToast('Vui lòng kiểm tra đơn giá, ngày miễn phí và khoảng áp dụng.');
+      return;
+    }
+    if (
+      fromDate < todayInVietnam() &&
+      !window.confirm(
+        'Khoảng này bắt đầu trong quá khứ. Lưu cấu hình sẽ làm tính lại phí lưu kho từ ngày bắt đầu.'
+      )
+    ) {
       return;
     }
     const targetHubId = hubId;
@@ -89,14 +112,45 @@ export default function WarehouseStorageFeeSettingsPage() {
       await saveStorageFeeConfiguration(targetHubId, {
         feePerTonDay: fee,
         freeDays: Number(freeDays),
-        effectiveFrom
+        fromDate,
+        toDate: toDate || null
       });
-      toast.success('Đã lưu phiên bản cấu hình mới.');
+      toast.success('Đã lưu khoảng đơn giá.');
       if (selectedHubId.current === targetHubId) await loadConfiguration();
     } catch (error) {
       showApiErrorToast(error, 'Không thể lưu cấu hình phí.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const savePeriod = async (configId: number) => {
+    if (!hubId) return;
+    const version = configuration?.versions.find((item) => item.id === configId);
+    const value = periodDrafts[configId] ?? version?.toDate ?? '';
+    if (value && version && value < version.fromDate) {
+      showErrorToast('Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.');
+      return;
+    }
+    if (
+      version &&
+      version.fromDate < todayInVietnam() &&
+      value !== (version.toDate ?? '') &&
+      !window.confirm(
+        'Khoảng này có ngày trong quá khứ. Cập nhật sẽ làm tính lại phí lưu kho trong khoảng bị ảnh hưởng.'
+      )
+    ) {
+      return;
+    }
+    setSavingPeriodId(configId);
+    try {
+      await updateStorageFeeConfigurationPeriod(hubId, configId, value || null);
+      toast.success('Đã cập nhật khoảng áp dụng.');
+      await loadConfiguration();
+    } catch (error) {
+      showApiErrorToast(error, 'Không thể cập nhật khoảng áp dụng.');
+    } finally {
+      setSavingPeriodId(null);
     }
   };
 
@@ -157,7 +211,8 @@ export default function WarehouseStorageFeeSettingsPage() {
             <section className='rounded-md border bg-card p-2'>
               <h2 className='text-sm font-semibold'>Phiên bản đơn giá mới</h2>
               <p className='mt-1 text-xs text-muted-foreground'>
-                Phiên bản cũ được giữ nguyên. Ngày hiệu lực không được đặt lùi về trước hôm nay.
+                Chọn khoảng ngày áp dụng. Bỏ trống ngày kết thúc để áp dụng vô thời hạn. Các khoảng
+                của cùng một Hub không được chồng lấn.
               </p>
               <div className='mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3'>
                 <div>
@@ -187,22 +242,34 @@ export default function WarehouseStorageFeeSettingsPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor='fee-effective-date' className='mb-1 block text-xs'>
-                    Ngày hiệu lực
+                  <label htmlFor='fee-from-date' className='mb-1 block text-xs'>
+                    Từ ngày
                   </label>
                   <Input
-                    id='fee-effective-date'
+                    id='fee-from-date'
                     type='date'
-                    min={todayInVietnam()}
-                    value={effectiveFrom}
-                    onChange={(event) => setEffectiveFrom(event.target.value)}
+                    value={fromDate}
+                    onChange={(event) => setFromDate(event.target.value)}
+                    className='h-8 text-xs'
+                  />
+                </div>
+                <div>
+                  <label htmlFor='fee-to-date' className='mb-1 block text-xs'>
+                    Đến ngày <span className='text-muted-foreground'>(không bắt buộc)</span>
+                  </label>
+                  <Input
+                    id='fee-to-date'
+                    type='date'
+                    min={fromDate || undefined}
+                    value={toDate}
+                    onChange={(event) => setToDate(event.target.value)}
                     className='h-8 text-xs'
                   />
                 </div>
               </div>
               <div className='mt-2 flex flex-wrap gap-2'>
                 <Button size='sm' onClick={save} disabled={saving || loading || !configuration}>
-                  Lưu phiên bản
+                  Lưu khoảng đơn giá
                 </Button>
                 {!configuration.activated && (
                   <Button
@@ -231,11 +298,15 @@ export default function WarehouseStorageFeeSettingsPage() {
                 </p>
                 {(configuration.activation.exceptions?.length ?? 0) > 0 && (
                   <div className='mt-2 rounded border border-amber-400 bg-amber-50 p-2 text-amber-950'>
-                    <p className='font-semibold'>Mã cần đối soát ({configuration.activation.exceptionCount})</p>
+                    <p className='font-semibold'>
+                      Mã cần đối soát ({configuration.activation.exceptionCount})
+                    </p>
                     <p>Các mã này chưa được tính phí do tồn mở đầu không hợp lệ.</p>
                     <ul className='mt-1 max-h-48 list-disc overflow-y-auto pl-5'>
                       {configuration.activation.exceptions?.map((item) => (
-                        <li key={item.orderCode}><strong>{item.orderCode}</strong>: {item.message}</li>
+                        <li key={item.orderCode}>
+                          <strong>{item.orderCode}</strong>: {item.message}
+                        </li>
                       ))}
                     </ul>
                   </div>
@@ -251,11 +322,12 @@ export default function WarehouseStorageFeeSettingsPage() {
                 <p className='p-2 text-xs text-muted-foreground'>Hub chưa có phiên bản đơn giá.</p>
               ) : (
                 <div className='overflow-x-auto'>
-                  <table className='w-full min-w-[680px] text-left text-xs'>
+                  <table className='w-full min-w-[920px] text-left text-xs'>
                     <thead className='sticky top-0 bg-muted'>
                       <tr>
                         {[
-                          'Ngày hiệu lực',
+                          'Từ ngày',
+                          'Đến ngày',
                           'Đơn giá (VND/tấn/ngày)',
                           'Ngày miễn phí',
                           'Người thay đổi',
@@ -271,7 +343,35 @@ export default function WarehouseStorageFeeSettingsPage() {
                     <tbody>
                       {configuration.versions.map((version) => (
                         <tr key={version.id} className='border-b last:border-0'>
-                          <td className='px-1.5 py-1'>{version.effectiveFrom}</td>
+                          <td className='px-1.5 py-1'>{version.fromDate}</td>
+                          <td className='px-1.5 py-1'>
+                            <div className='flex items-center gap-1'>
+                              <Input
+                                aria-label={`Ngày kết thúc cấu hình ${version.fromDate}`}
+                                type='date'
+                                min={version.fromDate}
+                                value={periodDrafts[version.id] ?? version.toDate ?? ''}
+                                onChange={(event) =>
+                                  setPeriodDrafts((current) => ({
+                                    ...current,
+                                    [version.id]: event.target.value
+                                  }))
+                                }
+                                className='h-7 min-w-32 text-xs'
+                              />
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                onClick={() => void savePeriod(version.id)}
+                                disabled={savingPeriodId === version.id}
+                              >
+                                Lưu
+                              </Button>
+                            </div>
+                            <span className='text-muted-foreground'>
+                              {(periodDrafts[version.id] ?? version.toDate) || 'Vô thời hạn'}
+                            </span>
+                          </td>
                           <td className='px-1.5 py-1'>
                             {Number(version.feePerTonDay).toLocaleString('vi-VN')}
                           </td>
