@@ -40,6 +40,47 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
   expect(hubReport.hasSnapshot).toBe(true);
   expect(hubReport.calculatedAt).toBeTruthy();
 
+  // The production screenshot identified these pending transfer orders at active Polaris HYN (Hub 99).
+  // They must not be presented as warehouse inbound rows; legitimate inbound cases are covered below at HCM.
+  const transferCodes = ['NMT2612-0250', 'NMT2612-0247', 'NMT2612-0254', 'NMT2612-0249'];
+  for (const transferCode of transferCodes) {
+    const sourceResponse = await page.request.get(
+      `${API_BASE_URL}/warehouse/orders?status=ALL&search=${encodeURIComponent(transferCode)}&groupBy=orderCode&isExport=true&limit=1000`,
+      { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000 }
+    );
+    expect(sourceResponse.status(), `Source lookup for ${transferCode} should succeed`).toBe(200);
+    const rawSourceRows = (await sourceResponse.json()) as {
+      data?: Array<{ orderCode?: string | null }> | { data?: Array<{ orderCode?: string | null }> };
+    };
+    const sourceRows = Array.isArray(rawSourceRows.data)
+      ? rawSourceRows.data
+      : (rawSourceRows.data?.data ?? []);
+    expect(
+      sourceRows.map((row) => row.orderCode),
+      `Transfer code ${transferCode} must exist in the real local dataset`
+    ).toContain(transferCode);
+  }
+  for (const status of ['ALL', 'PENDING_INBOUND']) {
+    const transferResponse = await page.request.get(
+      `${API_BASE_URL}/warehouse/orders?hubId=99&status=${status}&groupBy=orderCode&isExport=true&limit=1000`,
+      { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000 }
+    );
+    expect(transferResponse.status(), `HYN ${status} query should succeed`).toBe(200);
+    const rawTransferRows = (await transferResponse.json()) as {
+      data?: Array<{ orderCode?: string | null }> | { data?: Array<{ orderCode?: string | null }> };
+    };
+    const transferRows = Array.isArray(rawTransferRows.data)
+      ? rawTransferRows.data
+      : (rawTransferRows.data?.data ?? []);
+    const returnedCodes = transferRows.map((row) => row.orderCode).filter(Boolean);
+    for (const transferCode of transferCodes) {
+      expect(
+        returnedCodes,
+        `Transfer code ${transferCode} must be excluded from HYN ${status}`
+      ).not.toContain(transferCode);
+    }
+  }
+
   const regions = hubReport.regions;
   if (!regions) throw new Error('The HCM snapshot must include regional metrics');
   const regionalDraftCodes = [
