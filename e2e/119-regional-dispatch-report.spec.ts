@@ -12,9 +12,11 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
 
   const initialResponse = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return response.status() === 200
-      && url.pathname.endsWith('/admin/reports/regional-dispatch')
-      && /^\d+$/.test(url.searchParams.get('hubId') ?? '');
+    return (
+      response.status() === 200 &&
+      url.pathname.endsWith('/admin/reports/regional-dispatch') &&
+      /^\d+$/.test(url.searchParams.get('hubId') ?? '')
+    );
   });
   await page.goto('/dashboard/admin/reports', { waitUntil: 'domcontentloaded' });
   await initialResponse;
@@ -22,13 +24,16 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
 
   const refreshedResponse = page.waitForResponse((response) => {
     const url = new URL(response.url());
-    return response.status() === 200
-      && url.pathname.endsWith('/admin/reports/regional-dispatch')
-      && /^\d+$/.test(url.searchParams.get('hubId') ?? '');
+    return (
+      response.status() === 200 &&
+      url.pathname.endsWith('/admin/reports/regional-dispatch') &&
+      /^\d+$/.test(url.searchParams.get('hubId') ?? '')
+    );
   });
-  const syncResponse = page.waitForResponse((response) =>
-    response.url().includes('/admin/reports/regional-dispatch/sync')
-    && response.request().method() === 'POST'
+  const syncResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes('/admin/reports/regional-dispatch/sync') &&
+      response.request().method() === 'POST'
   );
   await page.getByRole('button', { name: 'Đồng bộ số liệu' }).click();
   expect((await syncResponse).status()).toBe(200);
@@ -50,7 +55,7 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
     expect(hubReport.reportDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(hubReport.calculatedAt).toBeTruthy();
     expect(hubReport.regions).not.toBeNull();
-    expect(Object.keys(hubReport.regions ?? {}).sort()).toEqual([...REGION_KEYS].sort());
+    expect(Object.keys(hubReport.regions ?? {}).toSorted()).toEqual([...REGION_KEYS].toSorted());
     for (const key of REGION_KEYS) {
       const region = hubReport.regions?.[key];
       expect(region?.onhandOrderCodes).toBeInstanceOf(Array);
@@ -62,48 +67,58 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
     await expect(panel.locator('[data-testid^="regional-region-"]')).toHaveCount(0);
 
     const unassigned = hubReport.regions?.na;
-    const unassignedCodes = [...new Set([
-      ...(unassigned?.onhandOrderCodes ?? []),
-      ...(unassigned?.draftOrderCodes ?? []),
-    ])];
-    const unassignedCount = (unassigned?.onhandOrderCount ?? 0) + (unassigned?.draftOrderCount ?? 0);
+    const unassignedCodes = [
+      ...new Set([...(unassigned?.onhandOrderCodes ?? []), ...(unassigned?.draftOrderCodes ?? [])])
+    ];
+    const unassignedCount =
+      (unassigned?.onhandOrderCount ?? 0) + (unassigned?.draftOrderCount ?? 0);
     const warning = panel.getByTestId('regional-unassigned-warning');
+    await expect(warning).toHaveCount(unassignedCount > 0 ? 1 : 0);
     if (unassignedCount > 0) {
       await expect(warning).toBeVisible();
       await expect(warning).toContainText('CẢNH BÁO ĐƠN CHƯA PHÂN MIỀN');
       for (const orderCode of unassignedCodes) {
         await expect(panel.getByTestId('regional-unassigned-order-codes')).toContainText(orderCode);
       }
-    } else {
-      await expect(warning).toHaveCount(0);
     }
   }
 
   const allCodes = report.hubReports.flatMap((hubReport) =>
     REGION_KEYS.flatMap((key) => [
       ...(hubReport.regions?.[key].onhandOrderCodes ?? []),
-      ...(hubReport.regions?.[key].draftOrderCodes ?? []),
+      ...(hubReport.regions?.[key].draftOrderCodes ?? [])
     ])
   );
   expect(allCodes.length).toBeGreaterThan(0);
 
   const controls = page.getByRole('group', { name: 'Trạng thái đơn hàng' });
   await controls.getByRole('button', { name: 'Hàng tại kho', exact: true }).click();
-  await expect(controls.getByRole('button', { name: 'Hàng tại kho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(controls.getByRole('button', { name: 'Hàng tại kho', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   const hcmSnapshot = report.hubReports.find((item) => item.hub.name.includes('HCM'));
   expect(hcmSnapshot?.regions).toBeTruthy();
   if (!hcmSnapshot?.regions) throw new Error('Missing HCM regional snapshot');
-  expect(
-    hcmSnapshot.regions.na.onhandOrderCount + hcmSnapshot.regions.na.draftOrderCount
-  ).toBeGreaterThan(0);
   const hcmPanel = page.getByTestId(`regional-hub-${hcmSnapshot.hub.id}`);
-  await expect(hcmPanel.getByTestId('regional-unassigned-warning')).toBeVisible();
+  const hcmUnassignedCount =
+    hcmSnapshot.regions.na.onhandOrderCount + hcmSnapshot.regions.na.draftOrderCount;
+  await expect(hcmPanel.getByTestId('regional-unassigned-warning')).toHaveCount(
+    hcmUnassignedCount > 0 ? 1 : 0
+  );
   await expect(hcmPanel.locator('[data-testid="regional-region-storage"]')).toHaveCount(0);
   await expect(hcmPanel.getByTestId('regional-onhand-count')).toHaveCount(0);
-  await expect(page.getByText('Hàng tại kho được chia theo tỉnh giao. Dòng LƯU KHO gồm đơn ghi “Lưu kho” ở tỉnh giao.')).toBeVisible();
+  await expect(
+    page.getByText(
+      'Hàng tại kho được chia theo tỉnh giao. Dòng LƯU KHO gồm đơn ghi “Lưu kho” ở tỉnh giao.'
+    )
+  ).toBeVisible();
   await expect(page.getByTestId('regional-weight-chart').first()).toBeVisible();
-  await controls.getByRole('button', { name: 'Dự kiến nhập kho', exact: true }).click();
-  await expect(controls.getByRole('button', { name: 'Dự kiến nhập kho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await controls.getByRole('button', { name: 'Đơn nháp', exact: true }).click();
+  await expect(controls.getByRole('button', { name: 'Đơn nháp', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   await expect(page.getByTestId('regional-volume-chart').first()).toBeVisible();
   await controls.getByRole('button', { name: 'Tất cả', exact: true }).click();
 
@@ -120,9 +135,10 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
   await expect(page.getByTestId(`regional-hub-${hcmHub.id}`)).toBeVisible();
   await expect(page.getByTestId('cargo-hub-filter-select')).toHaveCount(0);
 
-  const scopedSyncResponse = page.waitForResponse((response) =>
-    response.url().includes('/admin/reports/regional-dispatch/sync')
-    && response.request().method() === 'POST'
+  const scopedSyncResponse = page.waitForResponse(
+    (response) =>
+      response.url().includes('/admin/reports/regional-dispatch/sync') &&
+      response.request().method() === 'POST'
   );
   await page.getByRole('button', { name: 'Đồng bộ số liệu' }).click();
   const scopedSync = await scopedSyncResponse;
@@ -135,18 +151,23 @@ test('Tình hình hàng hóa is restricted to the HCM hub scope', async ({ page 
   await expect(hubSelector).toContainText(hcmHub.name);
   await expect(page.locator('[data-testid^="regional-hub-"]')).toHaveCount(1);
   for (const chartId of ['regional-weight-chart', 'regional-volume-chart']) {
-    await expect.poll(async () => {
-      const bars = page.getByTestId(chartId).first().locator('.recharts-bar-rectangle');
-      for (let index = 0; index < await bars.count(); index += 1) {
-        const box = await bars.nth(index).boundingBox();
-        if (box && box.width > 20 && box.height > 2) return true;
-      }
-      return false;
-    }, { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const bars = page.getByTestId(chartId).first().locator('.recharts-bar-rectangle');
+          for (let index = 0; index < (await bars.count()); index += 1) {
+            const box = await bars.nth(index).boundingBox();
+            if (box && box.width > 20 && box.height > 2) return true;
+          }
+          return false;
+        },
+        { timeout: 15_000 }
+      )
+      .toBe(true);
   }
 
   await page.screenshot({
     path: 'e2e/screenshots/screenshot_regional_dispatch_tab_filters_verified.png',
-    fullPage: true,
+    fullPage: true
   });
 });

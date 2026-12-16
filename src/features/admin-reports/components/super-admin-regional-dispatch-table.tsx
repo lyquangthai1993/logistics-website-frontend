@@ -249,7 +249,7 @@ function RegionalHubPanel({
                     {status !== 'onhand' && (
                       <Bar
                         dataKey='draftWeightPercent'
-                        name='Dự kiến nhập kho'
+                        name='Đơn nháp'
                         stackId='weight'
                         isAnimationActive={false}
                       >
@@ -356,7 +356,7 @@ function RegionalHubPanel({
                     {status !== 'onhand' && (
                       <Bar
                         dataKey='draftVolumePercent'
-                        name='Dự kiến nhập kho'
+                        name='Đơn nháp'
                         stackId='volume'
                         isAnimationActive={false}
                       >
@@ -409,7 +409,7 @@ function RegionalHubPanel({
                   )}
                   {unassignedOnhandCount > 0 && unassignedDraftCount > 0 ? ' và ' : ''}
                   {unassignedDraftCount > 0 && (
-                    <span>{formatNumber(unassignedDraftCount)} đơn dự kiến nhập kho</span>
+                    <span>{formatNumber(unassignedDraftCount)} đơn nháp</span>
                   )}{' '}
                   chưa xác định được miền giao do thiếu hoặc chưa nhận diện tỉnh/thành.
                 </p>
@@ -487,9 +487,9 @@ export function SuperAdminRegionalDispatchTable() {
           'Số kiện tại kho': metric.onhandPackageCount,
           'Kg tại kho': metric.onhandWeightKg,
           'm³ tại kho': metric.onhandVolumeCbm,
-          'Mã đơn dự kiến nhập': metric.draftOrderCodes.join(', '),
-          'Kg dự kiến nhập': metric.draftWeightKg,
-          'm³ dự kiến nhập': metric.draftVolumeCbm
+          'Mã đơn nháp': metric.draftOrderCodes.join(', '),
+          'Kg đơn nháp': metric.draftWeightKg,
+          'm³ đơn nháp': metric.draftVolumeCbm
         };
       });
     });
@@ -548,7 +548,7 @@ export function SuperAdminRegionalDispatchTable() {
           {(
             [
               ['onhand', 'Hàng tại kho'],
-              ['draft', 'Dự kiến nhập kho'],
+              ['draft', 'Đơn nháp'],
               ['total', 'Tất cả']
             ] as const
           ).map(([value, label]) => (
