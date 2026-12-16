@@ -45,6 +45,11 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
   const regionalDraftCodes = [
     ...new Set(Object.values(regions).flatMap((region) => region.draftOrderCodes ?? []))
   ].toSorted();
+  const regionalDraftCount = Object.values(regions).reduce(
+    (count, region) => count + region.draftOrderCount,
+    0
+  );
+  expect(regionalDraftCount).toBe(regionalDraftCodes.length);
   const regionalOnhandCodes = [
     ...new Set(Object.values(regions).flatMap((region) => region.onhandOrderCodes ?? []))
   ];
@@ -83,9 +88,7 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
   });
   await page.getByTestId('warehouse-tab-draft').click();
   await warehouseDraftListResponse;
-  const visibleWarehouseRows = page.locator('table tbody tr');
-  await expect(visibleWarehouseRows.first()).toBeVisible();
-  expect(await visibleWarehouseRows.count()).toBeGreaterThan(0);
+  await expect(page.getByText('Đang tải dữ liệu đơn hàng...', { exact: true })).toBeHidden();
 
   const token = await page.evaluate(() => localStorage.getItem('access_token'));
   expect(token, 'The HCM warehouse session must provide its access token').toBeTruthy();
@@ -112,6 +115,15 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
         .filter((code): code is string => Boolean(code))
     )
   ].toSorted();
+  const uiWarehouseDraftCodes = await page
+    .locator('table tbody tr.group span.font-mono.font-bold')
+    .allTextContents();
+  expect(uiWarehouseDraftCodes.toSorted()).toEqual(warehouseDraftCodes);
+  if (warehouseDraftCodes.length === 0) {
+    await expect(page.getByText('Không tìm thấy đơn hàng nào', { exact: true })).toBeVisible();
+  } else {
+    await expect(page.locator('table tbody tr.group')).toHaveCount(warehouseDraftCodes.length);
+  }
   const pendingInboundResponse = await page.request.get(
     `${API_BASE_URL}/warehouse/orders?status=PENDING_INBOUND&groupBy=orderCode&isExport=true&limit=1000`,
     { headers: { Authorization: `Bearer ${token}` }, timeout: 15_000 }
