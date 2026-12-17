@@ -81,6 +81,30 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
     }
   }
 
+  // Locally created inbound draft trips at HYN keep their orders in the Draft tab,
+  // even when the source order is attached to a pending inter-hub transfer.
+  const managerDraftCodes = ['DTT2612-0073', 'LTL2612-0190', 'LTL2612-0188', 'LTL2612-0189'];
+  const managerDraftResponse = await page.request.get(
+    `${API_BASE_URL}/warehouse/orders?hubId=99&status=DRAFT&groupBy=orderCode&isExport=true&limit=1000`,
+    { headers: { Authorization: `Bearer ${adminToken}` }, timeout: 15_000 }
+  );
+  expect(managerDraftResponse.status(), 'HYN DRAFT query should succeed').toBe(200);
+  const rawManagerDraftRows = (await managerDraftResponse.json()) as {
+    data?: Array<{ orderCode?: string | null }> | { data?: Array<{ orderCode?: string | null }> };
+  };
+  const managerDraftRows = Array.isArray(rawManagerDraftRows.data)
+    ? rawManagerDraftRows.data
+    : (rawManagerDraftRows.data?.data ?? []);
+  const returnedManagerDraftCodes = managerDraftRows
+    .map((row) => row.orderCode)
+    .filter((code): code is string => Boolean(code));
+  for (const draftCode of managerDraftCodes) {
+    expect(
+      returnedManagerDraftCodes,
+      `Warehouse-created inbound draft ${draftCode} must appear in HYN DRAFT`
+    ).toContain(draftCode);
+  }
+
   const regions = hubReport.regions;
   if (!regions) throw new Error('The HCM snapshot must include regional metrics');
   const regionalDraftCodes = [
@@ -159,11 +183,30 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
   const uiWarehouseDraftCodes = await page
     .locator('table tbody tr.group span.font-mono.font-bold')
     .allTextContents();
-  expect(uiWarehouseDraftCodes.toSorted()).toEqual(warehouseDraftCodes);
+  const warehouseDraftPageResponse = await page.request.get(
+    `${API_BASE_URL}/warehouse/orders?status=DRAFT&groupBy=orderCode&page=1&limit=15`,
+    { headers: { Authorization: `Bearer ${token}` }, timeout: 15_000 }
+  );
+  expect(warehouseDraftPageResponse.status()).toBe(200);
+  const rawWarehouseDraftPage = (await warehouseDraftPageResponse.json()) as {
+    data?:
+      | Array<{ orderCode?: string | null }>
+      | {
+          data?: Array<{ orderCode?: string | null }>;
+        };
+  };
+  const warehouseDraftPage = Array.isArray(rawWarehouseDraftPage.data)
+    ? rawWarehouseDraftPage.data
+    : (rawWarehouseDraftPage.data?.data ?? []);
+  const warehouseDraftPageCodes = warehouseDraftPage
+    .map((order) => order.orderCode)
+    .filter((code): code is string => Boolean(code));
+  expect(uiWarehouseDraftCodes.toSorted()).toEqual(warehouseDraftPageCodes.toSorted());
+  expect(warehouseDraftPageCodes.every((code) => warehouseDraftCodes.includes(code))).toBe(true);
   if (warehouseDraftCodes.length === 0) {
     await expect(page.getByText('Không tìm thấy đơn hàng nào', { exact: true })).toBeVisible();
   } else {
-    await expect(page.locator('table tbody tr.group')).toHaveCount(warehouseDraftCodes.length);
+    await expect(page.locator('table tbody tr.group')).toHaveCount(warehouseDraftPageCodes.length);
   }
   const pendingInboundResponse = await page.request.get(
     `${API_BASE_URL}/warehouse/orders?status=PENDING_INBOUND&groupBy=orderCode&isExport=true&limit=1000`,
@@ -177,10 +220,8 @@ test('regional report draft bucket matches the HCM warehouse DRAFT status', asyn
   const pendingInboundCodes = pendingInboundOrders
     .map((order) => order.orderCode)
     .filter((code): code is string => Boolean(code));
-  expect(
-    pendingInboundCodes.length,
-    'HCM must expose real pending inbound orders separately'
-  ).toBeGreaterThan(0);
+  // This snapshot can legitimately have no warehouse PENDING_INBOUND rows: pending inbound
+  // trips created locally are DRAFT, and unconfirmed transfer stops are excluded above.
   expect(pendingInboundCodes.some((code) => warehouseDraftCodes.includes(code))).toBe(false);
   expect(pendingInboundCodes.some((code) => regionalDraftCodes.includes(code))).toBe(false);
 
