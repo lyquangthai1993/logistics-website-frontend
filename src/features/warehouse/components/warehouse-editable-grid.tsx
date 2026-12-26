@@ -1339,7 +1339,7 @@ function QuantityCell({ getValue, row, column, table }: CellContext<WarehouseRow
         totalVolume: proportionalMetric(baseVolume, requestedQty, baseQty)
       });
       setCalculationMessage('Đã tự tính kg và m³ theo số kiện.');
-    }, 3000);
+    }, 1000);
   }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
