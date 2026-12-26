@@ -197,7 +197,7 @@ test.describe
     await expect(unloadBanner).toBeVisible({ timeout: 10000 });
 
     const stayBanner = tripModal.locator('text=Tiếp tục trên xe:').first();
-    await expect(stayBanner).toBeVisible({ timeout: 10000 });
+    await expect(stayBanner).toBeHidden();
 
     // 5. Verify Tally Table rows:
     // Look for T19, T20, T3 rows

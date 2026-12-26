@@ -91,11 +91,13 @@ export function WarehouseTripTallyTable({
         : lines,
     [lines, hideOtherHubs]
   );
+  /* Temporarily hide the non-unload count next to the filter.
   const otherHubCount =
     lines.length -
     lines.filter(
       (l) => l.isForCurrentHub && (l.deliveryMode !== 'DIRECT_CUSTOMER' || l.receivedQuantity > 0)
     ).length;
+  */
 
   const selectable = visibleLines.filter(hasRemainingReceipt);
   const allChecked = selectable.length > 0 && selectable.every((l) => state[l.id]?.checked);
@@ -120,11 +122,11 @@ export function WarehouseTripTallyTable({
             aria-label='Ẩn các dòng không thuộc kho này'
           />
           Ẩn các dòng không thuộc kho này
-          {otherHubCount > 0 && (
+          {/* {otherHubCount > 0 && (
             <span className='text-slate-400 font-normal'>
               ({otherHubCount} dòng không dỡ tại kho này)
             </span>
-          )}
+          )} */}
         </label>
         <span className='text-[10px] text-slate-500 flex items-center gap-1'>
           <IconLock className='h-3 w-3' />
@@ -232,18 +234,23 @@ export function WarehouseTripTallyTable({
                             >
                               Giao thẳng khách
                             </Badge>
-                            {!l.isForCurrentHub && (
+                            {!l.isForCurrentHub && s?.checked && (
                               <Badge
                                 variant='outline'
-                                className={`text-[9px] h-3.5 px-1 ${
-                                  s?.checked
-                                    ? 'bg-amber-50 text-amber-700 border-amber-300'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300'
-                                }`}
+                                className='text-[9px] h-3.5 px-1 bg-amber-50 text-amber-700 border-amber-300'
                               >
-                                {s?.checked ? 'Dỡ ngoài kế hoạch' : 'Hàng trên xe - Không dỡ'}
+                                Dỡ ngoài kế hoạch
                               </Badge>
                             )}
+                            {/* Temporarily hide the stay-on-vehicle badge.
+                            {!l.isForCurrentHub && !s?.checked && (
+                              <Badge
+                                variant='outline'
+                                className='text-[9px] h-3.5 px-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-300'
+                              >
+                                Hàng trên xe - Không dỡ
+                              </Badge>
+                            )} */}
                           </div>
                           <div
                             className='text-[10px] text-slate-700 dark:text-slate-300 truncate max-w-45'

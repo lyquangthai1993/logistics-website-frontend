@@ -226,7 +226,7 @@ test.describe
     await expect(unloadBanner).toBeVisible({ timeout: 10000 });
 
     const stayBanner = tripModal.locator('text=Tiếp tục trên xe:').first();
-    await expect(stayBanner).toBeVisible({ timeout: 10000 });
+    await expect(stayBanner).toBeHidden();
 
     // 5. Verify Table Rows and Direct Customer Badges
     const tallyTable = tripModal.locator('table');
