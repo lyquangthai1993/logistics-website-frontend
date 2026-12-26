@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test';
+import path from 'node:path';
 import { loginAs, USER_WAREHOUSE_HCM } from './helpers/auth';
 
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
 const API_URL = process.env.API_URL ?? 'http://localhost:4001/api/v1';
 
-test('auto-calculates outbound weight and volume after one second', async ({ page, request }) => {
+test('auto-calculates outbound weight and volume after one second', async ({
+  page,
+  request
+}, testInfo) => {
   const loginResponse = await request.post(`${API_URL}/auth/email/login`, {
     data: {
       email: USER_WAREHOUSE_HCM.username || USER_WAREHOUSE_HCM.email,
@@ -90,6 +94,13 @@ test('auto-calculates outbound weight and volume after one second', async ({ pag
   await expect(weightInput).toHaveValue('4');
   await expect(volumeInput).toHaveValue('5', { timeout: 1000 });
   await expect(status).toHaveText('Đã tự tính kg và m³ theo số kiện.');
+  await page.screenshot({
+    path: process.env.E2E_EVIDENCE_DIR
+      ? path.join(process.env.E2E_EVIDENCE_DIR, 'screenshot_outbound_one_second_verified.png')
+      : testInfo.outputPath('screenshot_outbound_one_second_verified.png'),
+    animations: 'disabled',
+    timeout: 10_000
+  });
 
   await quantityInput.fill('0');
   await page.clock.runFor(1000);
