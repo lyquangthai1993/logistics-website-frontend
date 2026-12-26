@@ -234,6 +234,7 @@ export function WarehouseTripTallyTable({
                             >
                               Giao thẳng khách
                             </Badge>
+                            {/* Temporarily hide the out-of-plan unload badge.
                             {!l.isForCurrentHub && s?.checked && (
                               <Badge
                                 variant='outline'
@@ -241,7 +242,7 @@ export function WarehouseTripTallyTable({
                               >
                                 Dỡ ngoài kế hoạch
                               </Badge>
-                            )}
+                            )} */}
                             {/* Temporarily hide the stay-on-vehicle badge.
                             {!l.isForCurrentHub && !s?.checked && (
                               <Badge
@@ -268,16 +269,21 @@ export function WarehouseTripTallyTable({
                             >
                               Cấp 2 • Trạm Xe Bo
                             </Badge>
-                            {!l.isForCurrentHub && (
+                            {/* Temporarily hide the out-of-plan unload badge.
+                            {!l.isForCurrentHub && s?.checked && (
                               <Badge
                                 variant='outline'
-                                className={`text-[9px] h-3.5 px-1 ${
-                                  s?.checked
-                                    ? 'bg-amber-50 text-amber-700 border-amber-300'
-                                    : 'text-slate-500'
-                                }`}
+                                className='text-[9px] h-3.5 px-1 bg-amber-50 text-amber-700 border-amber-300'
                               >
-                                {s?.checked ? 'Dỡ ngoài kế hoạch' : 'Đi kho khác'}
+                                Dỡ ngoài kế hoạch
+                              </Badge>
+                            )} */}
+                            {!l.isForCurrentHub && !s?.checked && (
+                              <Badge
+                                variant='outline'
+                                className='text-[9px] h-3.5 px-1 text-slate-500'
+                              >
+                                Đi kho khác
                               </Badge>
                             )}
                           </div>
@@ -294,16 +300,21 @@ export function WarehouseTripTallyTable({
                             >
                               Cấp 1 • Hub Chính
                             </Badge>
-                            {!l.isForCurrentHub && (
+                            {/* Temporarily hide the out-of-plan unload badge.
+                            {!l.isForCurrentHub && s?.checked && (
                               <Badge
                                 variant='outline'
-                                className={`text-[9px] h-3.5 px-1 ${
-                                  s?.checked
-                                    ? 'bg-amber-50 text-amber-700 border-amber-300'
-                                    : 'text-slate-500'
-                                }`}
+                                className='text-[9px] h-3.5 px-1 bg-amber-50 text-amber-700 border-amber-300'
                               >
-                                {s?.checked ? 'Dỡ ngoài kế hoạch' : 'Đi kho khác'}
+                                Dỡ ngoài kế hoạch
+                              </Badge>
+                            )} */}
+                            {!l.isForCurrentHub && !s?.checked && (
+                              <Badge
+                                variant='outline'
+                                className='text-[9px] h-3.5 px-1 text-slate-500'
+                              >
+                                Đi kho khác
                               </Badge>
                             )}
                           </div>
