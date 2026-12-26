@@ -221,12 +221,12 @@ test.describe
     const tripModal = page.locator('div[role="dialog"]');
     await expect(tripModal).toBeVisible({ timeout: 15000 });
 
-    // 4. Verify Inbound Cargo Breakdown Banner
+    // 4. Verify the inbound cargo summary is hidden
     const unloadBanner = tripModal.locator('text=Dỡ tại kho này:').first();
-    await expect(unloadBanner).toBeVisible({ timeout: 10000 });
+    await expect(unloadBanner).toBeHidden();
 
     const stayBanner = tripModal.locator('text=Tiếp tục trên xe:').first();
-    await expect(stayBanner).toBeVisible({ timeout: 10000 });
+    await expect(stayBanner).toBeHidden();
 
     // 5. Verify Table Rows and Direct Customer Badges
     const tallyTable = tripModal.locator('table');
