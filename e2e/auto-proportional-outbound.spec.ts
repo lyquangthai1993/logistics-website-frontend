@@ -4,10 +4,7 @@ import { loginAs, USER_WAREHOUSE_HCM } from './helpers/auth';
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://localhost:4000';
 const API_URL = process.env.API_URL ?? 'http://localhost:4001/api/v1';
 
-test('auto-calculates outbound weight and volume after quantity settles', async ({
-  page,
-  request
-}) => {
+test('auto-calculates outbound weight and volume after one second', async ({ page, request }) => {
   const loginResponse = await request.post(`${API_URL}/auth/email/login`, {
     data: {
       email: USER_WAREHOUSE_HCM.username || USER_WAREHOUSE_HCM.email,
@@ -53,13 +50,17 @@ test('auto-calculates outbound weight and volume after quantity settles', async 
   expect(createResponse.ok()).toBeTruthy();
   await loginAs(page, USER_WAREHOUSE_HCM, BASE_URL);
   await page.goto(`${BASE_URL}/dashboard/warehouse/outbound`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('button', { name: /Tất cả/i }).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('button', { name: /Tất cả/i }).first()).toBeVisible({
+    timeout: 15000
+  });
   await page.waitForTimeout(1500);
 
   const createNoteButton = page.getByRole('button', { name: 'Xuất kho', exact: true }).last();
   await expect(createNoteButton).toBeVisible({ timeout: 15000 });
   await createNoteButton.click();
-  await expect(page.getByText('Tạo Phiếu Xuất Kho', { exact: true })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText('Tạo Phiếu Xuất Kho', { exact: true })).toBeVisible({
+    timeout: 5000
+  });
   const orderInput = page
     .locator('table tbody tr')
     .first()
@@ -77,19 +78,27 @@ test('auto-calculates outbound weight and volume after quantity settles', async 
   await expect(weightInput).toHaveValue('8');
   await expect(volumeInput).toHaveValue('10');
 
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 10_000);
+
   await quantityInput.fill('10');
+  await page.clock.runFor(999);
   await expect(weightInput).toHaveValue('8');
   await expect(volumeInput).toHaveValue('10');
-  await expect(weightInput).toHaveValue('4', { timeout: 5000 });
+  await page.clock.runFor(1);
+  await expect(weightInput).toHaveValue('4');
   await expect(volumeInput).toHaveValue('5', { timeout: 1000 });
   await expect(status).toHaveText('Đã tự tính kg và m³ theo số kiện.');
 
   await quantityInput.fill('0');
+  await page.clock.runFor(1000);
   await expect(status).toHaveText('Nhập số kiện lớn hơn 0 để tính kg và m³.', { timeout: 5000 });
   await expect(weightInput).toHaveValue('4');
   await expect(volumeInput).toHaveValue('5');
 
   await quantityInput.fill('21');
+  await page.clock.runFor(1000);
   await expect(status).toHaveText('Số kiện xuất vượt tồn khả dụng (20 kiện).', { timeout: 5000 });
   await expect(weightInput).toHaveValue('4');
   await expect(volumeInput).toHaveValue('5');
