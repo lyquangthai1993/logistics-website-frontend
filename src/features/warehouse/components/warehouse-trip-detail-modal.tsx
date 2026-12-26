@@ -1996,8 +1996,7 @@ export function WarehouseTripDetailModal({
                 {isOpen &&
                   !effectiveReadOnly &&
                   mode === 'INBOUND' &&
-                  (inboundBreakdown.unloadOrdersCount > 0 ||
-                    inboundBreakdown.stayOrdersCount > 0) && (
+                  inboundBreakdown.unloadOrdersCount > 0 && (
                     <div className='flex flex-wrap items-center gap-1.5 px-2 py-1 bg-slate-50 dark:bg-slate-800/60 rounded-md border border-slate-200 dark:border-slate-700 text-[10px]'>
                       <div className='flex items-center gap-1 font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-100/70 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-800'>
                         <span>Dỡ tại kho này:</span>
@@ -2006,6 +2005,7 @@ export function WarehouseTripDetailModal({
                           kiện)
                         </span>
                       </div>
+                      {/* Temporarily hide the stay-on-vehicle summary.
                       {inboundBreakdown.stayOrdersCount > 0 && (
                         <div className='flex items-center gap-1 text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700'>
                           <span className='font-bold text-amber-700 dark:text-amber-400'>
@@ -2019,7 +2019,7 @@ export function WarehouseTripDetailModal({
                             )
                           </span>
                         </div>
-                      )}
+                      )} */}
                     </div>
                   )}
 
@@ -2123,21 +2123,25 @@ export function WarehouseTripDetailModal({
                               <td className='py-1 px-1.5 text-slate-700 dark:text-slate-300'>
                                 {mode === 'INBOUND' ? (
                                   <div className='space-y-0.5'>
-                                    <div className='flex items-center gap-1'>
-                                      {r.isForCurrentHub !== false &&
-                                      r.deliveryMode !== 'DIRECT_CUSTOMER' ? (
-                                        <Badge className='text-[9px] px-1 py-0 h-4 bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 font-semibold'>
-                                          Dỡ kho {currentStopHubName ?? 'này'} (Luân chuyển)
-                                        </Badge>
-                                      ) : (
+                                    {r.isForCurrentHub !== false &&
+                                      r.deliveryMode !== 'DIRECT_CUSTOMER' && (
+                                        <div className='flex items-center gap-1'>
+                                          <Badge className='text-[9px] px-1 py-0 h-4 bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 font-semibold'>
+                                            Dỡ kho {currentStopHubName ?? 'này'} (Luân chuyển)
+                                          </Badge>
+                                        </div>
+                                      )}
+                                    {/* Temporarily hide the stay-on-vehicle badge.
+                                    {(r.isForCurrentHub === false || r.deliveryMode === 'DIRECT_CUSTOMER') && (
+                                      <div className='flex items-center gap-1'>
                                         <Badge
                                           variant='outline'
                                           className='text-[9px] px-1 py-0 h-4 bg-slate-100 text-slate-600 border-slate-300 dark:bg-slate-800 dark:text-slate-400 font-medium'
                                         >
                                           Lưu xe (Không dỡ)
                                         </Badge>
-                                      )}
-                                    </div>
+                                      </div>
+                                    )} */}
                                     <div className='text-[10px] text-slate-600 dark:text-slate-400 leading-tight'>
                                       {r.originalDeliveryAddress || r.deliveryAddress || '—'}
                                     </div>
