@@ -2123,6 +2123,7 @@ export function WarehouseTripDetailModal({
                               <td className='py-1 px-1.5 text-slate-700 dark:text-slate-300'>
                                 {mode === 'INBOUND' ? (
                                   <div className='space-y-0.5'>
+                                    {/* Temporarily hide the unload badge.
                                     {r.isForCurrentHub !== false &&
                                       r.deliveryMode !== 'DIRECT_CUSTOMER' && (
                                         <div className='flex items-center gap-1'>
@@ -2130,7 +2131,7 @@ export function WarehouseTripDetailModal({
                                             Dỡ kho {currentStopHubName ?? 'này'} (Luân chuyển)
                                           </Badge>
                                         </div>
-                                      )}
+                                      )} */}
                                     {/* Temporarily hide the stay-on-vehicle badge.
                                     {(r.isForCurrentHub === false || r.deliveryMode === 'DIRECT_CUSTOMER') && (
                                       <div className='flex items-center gap-1'>
