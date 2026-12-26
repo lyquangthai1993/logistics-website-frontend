@@ -58,5 +58,20 @@ for (const { code, fromDate, toDate, screenshot, openings } of trips) {
       animations: 'disabled',
       timeout: 10_000
     });
+
+    if (code === 'SD3525') {
+      await modal.getByRole('button', { name: 'Đóng', exact: true }).click();
+      await expect(modal).toBeHidden();
+      await tripRow.getByRole('button', { name: 'Tiếp tục', exact: true }).click();
+      await expect(modal.getByRole('button', { name: /Xác nhận nhập kho/ })).toBeVisible();
+      await expect(modal.getByRole('row').nth(1)).toBeVisible();
+      await expect(modal.getByText('Dỡ tại kho này:', { exact: true })).toHaveCount(0);
+      await expect(modal.getByText('Tiếp tục trên xe:', { exact: true })).toHaveCount(0);
+      await modal.screenshot({
+        path: path.join(evidenceDir, 'screenshot_03_inbound_summary_hidden.png'),
+        animations: 'disabled',
+        timeout: 10_000
+      });
+    }
   });
 }

@@ -192,9 +192,9 @@ test.describe
     const step1Title = tripModal.locator('text=Kiểm đếm dỡ hàng').first();
     await expect(step1Title).toBeVisible({ timeout: 10000 });
 
-    // Verify Inbound Cargo Breakdown Banner exists
+    // Verify the inbound cargo summary is hidden
     const unloadBanner = tripModal.locator('text=Dỡ tại kho này:').first();
-    await expect(unloadBanner).toBeVisible({ timeout: 10000 });
+    await expect(unloadBanner).toBeHidden();
 
     const stayBanner = tripModal.locator('text=Tiếp tục trên xe:').first();
     await expect(stayBanner).toBeHidden();
