@@ -1678,13 +1678,14 @@ function DeliveryAddressCell({ row, table }: CellContext<WarehouseRowItem, unkno
   if (!isOutbound) {
     return (
       <div className='space-y-1'>
+        {/* Temporarily hide the unload badge.
         {meta?.isInboundTripMode && r.isForCurrentHub !== false && (
           <div className='flex items-center gap-1'>
             <span className='inline-flex items-center text-[9px] px-1 py-0 h-4 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 font-semibold'>
               Dỡ kho này (Luân chuyển)
             </span>
           </div>
-        )}
+        )} */}
         {/* Temporarily hide the stay-on-vehicle badge.
         {meta?.isInboundTripMode && r.isForCurrentHub === false && (
           <div className='flex items-center gap-1'>
