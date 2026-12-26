@@ -1339,7 +1339,7 @@ function QuantityCell({ getValue, row, column, table }: CellContext<WarehouseRow
         totalVolume: proportionalMetric(baseVolume, requestedQty, baseQty)
       });
       setCalculationMessage('Đã tự tính kg và m³ theo số kiện.');
-    }, 3000);
+    }, 1000);
   }
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1678,19 +1678,22 @@ function DeliveryAddressCell({ row, table }: CellContext<WarehouseRowItem, unkno
   if (!isOutbound) {
     return (
       <div className='space-y-1'>
-        {meta?.isInboundTripMode && (
+        {/* Temporarily hide the unload badge.
+        {meta?.isInboundTripMode && r.isForCurrentHub !== false && (
           <div className='flex items-center gap-1'>
-            {r.isForCurrentHub !== false ? (
-              <span className='inline-flex items-center text-[9px] px-1 py-0 h-4 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 font-semibold'>
-                Dỡ kho này (Luân chuyển)
-              </span>
-            ) : (
-              <span className='inline-flex items-center text-[9px] px-1 py-0 h-4 rounded bg-slate-100 text-slate-600 border border-slate-300 dark:bg-slate-800 dark:text-slate-400 font-medium'>
-                Lưu xe (Không dỡ)
-              </span>
-            )}
+            <span className='inline-flex items-center text-[9px] px-1 py-0 h-4 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800 font-semibold'>
+              Dỡ kho này (Luân chuyển)
+            </span>
           </div>
-        )}
+        )} */}
+        {/* Temporarily hide the stay-on-vehicle badge.
+        {meta?.isInboundTripMode && r.isForCurrentHub === false && (
+          <div className='flex items-center gap-1'>
+            <span className='inline-flex items-center text-[9px] px-1 py-0 h-4 rounded bg-slate-100 text-slate-600 border border-slate-300 dark:bg-slate-800 dark:text-slate-400 font-medium'>
+              Lưu xe (Không dỡ)
+            </span>
+          </div>
+        )} */}
         <textarea
           rows={2}
           value={addressText}
