@@ -278,7 +278,7 @@ test('HCM: tab Mới hoàn toàn tạo hàng rồi xuất nhiều dòng tới H�
       await hideOtherHubRows.click();
       await expect(hideOtherHubRows).toHaveAttribute('aria-checked', 'true');
       await expect(lineRows).toHaveCount(hub.codes.length);
-      await expect(page.getByText('Dỡ tại kho này:', { exact: true })).toHaveCount(1);
+      await expect(page.getByText('Dỡ tại kho này:', { exact: true })).toHaveCount(0);
       for (const code of hub.codes) await expect(lineRows.filter({ hasText: code })).toHaveCount(1);
       await shot(`06-${hub.key}-kiem-dem-${hub.codes.length}-dong-du-kien.png`);
 

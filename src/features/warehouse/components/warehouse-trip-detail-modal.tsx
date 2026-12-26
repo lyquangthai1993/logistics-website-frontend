@@ -1993,6 +1993,7 @@ export function WarehouseTripDetailModal({
                   </div>
                 </div>
 
+                {/* Temporarily hide the inbound cargo summary.
                 {isOpen &&
                   !effectiveReadOnly &&
                   mode === 'INBOUND' &&
@@ -2005,7 +2006,6 @@ export function WarehouseTripDetailModal({
                           kiện)
                         </span>
                       </div>
-                      {/* Temporarily hide the stay-on-vehicle summary.
                       {inboundBreakdown.stayOrdersCount > 0 && (
                         <div className='flex items-center gap-1 text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700'>
                           <span className='font-bold text-amber-700 dark:text-amber-400'>
@@ -2019,9 +2019,9 @@ export function WarehouseTripDetailModal({
                             )
                           </span>
                         </div>
-                      )} */}
+                      )}
                     </div>
-                  )}
+                  )} */}
 
                 {manifestPending ? (
                   <div className='py-3 text-center text-xs text-slate-400 flex items-center justify-center gap-1.5'>
