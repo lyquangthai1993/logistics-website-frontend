@@ -222,6 +222,34 @@ export function parseLocalizedNumber(
 }
 
 /**
+ * Parse volume values without applying kilogram thousands-group heuristics to
+ * a three-digit fractional part (for example, 1.410 m³ means 1.41 m³).
+ */
+export function parseLocalizedVolume(
+  raw: unknown,
+  options?: { isVietnameseLocale?: boolean }
+): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : 0;
+  }
+
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/[^0-9,.-]/g, '');
+  const threeDigitDecimal = /^(-?\d+)[.,](\d{3})$/.exec(cleaned);
+  if (threeDigitDecimal) {
+    const parsed = Number(`${threeDigitDecimal[1]}.${threeDigitDecimal[2]}`);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  return parseLocalizedNumber(cleaned, {
+    isVietnameseLocale: options?.isVietnameseLocale,
+    isWeightKg: false,
+  });
+}
+
+/**
  * Chuẩn hóa số nguyên cho cột Số kiện / Số thùng (mặc định >= 1).
  * Xử lý an toàn cả "44,00", "44.00" (-> 44) lẫn "1.200", "1,200" (-> 1200).
  */
@@ -531,10 +559,7 @@ export function parseDispatchSheet(
     // Số m³
     const totalVolume =
       colVolume !== -1
-        ? parseLocalizedNumber(row[colVolume], {
-            isVietnameseLocale: isVietnameseLocale ?? false,
-            isWeightKg: false,
-          })
+        ? parseLocalizedVolume(row[colVolume], { isVietnameseLocale })
         : 0;
 
     // Địa chỉ giao
