@@ -34,7 +34,10 @@ ENV API_URL=${API_URL}
 ENV NEXT_PUBLIC_LABEL_APP=${NEXT_PUBLIC_LABEL_APP}
 ENV NEXT_PUBLIC_SENTRY_DISABLED=${NEXT_PUBLIC_SENTRY_DISABLED}
 
-RUN npm run build
+# A fresh deployment must check for tags added since the last build of this commit.
+ARG RAILWAY_GIT_COMMIT_SHA
+ARG RAILWAY_DEPLOYMENT_ID
+RUN NEXT_PUBLIC_APP_VERSION="$(node scripts/resolve-app-version.mjs)" npm run build
 
 # ============================================
 # Stage 3: Production runner
