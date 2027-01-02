@@ -106,9 +106,9 @@ export function detectVietnameseNumberLocale(samples?: unknown[]): boolean | und
       } else {
         usScore += 5; // VD: "2,767.00", "1,440.00"
       }
-    } else if (/^-?\d+,\d{1,2}$/.test(s) || /^-?0,\d{3}$/.test(s)) {
+    } else if (/^-?\d+,\d{1,2}$/.test(s)) {
       vnScore += 3; // VD: "960,00", "5,55", "4,59", "0,87"
-    } else if (/^-?\d+\.\d{1,2}$/.test(s) || /^-?0\.\d{3}$/.test(s)) {
+    } else if (/^-?\d+\.\d{1,2}$/.test(s)) {
       usScore += 3; // VD: "960.00", "5.55", "4.59", "0.87"
     }
   }
@@ -164,7 +164,7 @@ export function parseLocalizedNumber(
     } else {
       const [intPart, fracPart] = parts;
       const integerDigits = intPart.replace(/^-/, '');
-      if (fracPart.length !== 3) {
+      if (fracPart.length !== 3 || !integerDigits || /^0+$/.test(integerDigits)) {
         // 1 hoặc 2 chữ số sau dấu phẩy ("960,00", "5,55", "4,59", "0,5") -> 100% là dấu thập phân
         s = s.replace(',', '.');
       } else if (opts?.isVietnameseLocale === true) {
@@ -176,8 +176,6 @@ export function parseLocalizedNumber(
       ) {
         // "2,767", "1,440" ở định dạng US -> dấu phân cách hàng nghìn
         s = s.replace(',', '');
-      } else if (!integerDigits || /^0+$/.test(integerDigits)) {
-        s = s.replace(',', '.');
       } else if (opts?.isWeightKg && integerDigits.length > 0 && integerDigits.length <= 3) {
         throw new AmbiguousLocalizedNumberError();
       } else if (!opts?.isWeightKg && fracPart.endsWith('0')) {
@@ -196,7 +194,7 @@ export function parseLocalizedNumber(
       const integerDigits = intPart.replace(/^-/, '');
       // Nếu có 1 hoặc 2 chữ số sau dấu chấm ("960.00", "5.55", "4.59", "0.87", "0.50") -> 100% là dấu thập phân (giữ nguyên '.')
       // Chỉ khi có đúng 3 chữ số sau dấu chấm và phần nguyên khác 0 (VD: "2.767", "1.440"):
-      if (fracPart.length === 3 && integerDigits.length > 0) {
+      if (fracPart.length === 3 && integerDigits.length > 0 && !/^0+$/.test(integerDigits)) {
         if (opts?.isVietnameseLocale === true && (!opts?.isWeightKg || integerDigits.length <= 3)) {
           s = s.replace('.', '');
         } else if (
