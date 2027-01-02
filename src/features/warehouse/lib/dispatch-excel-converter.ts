@@ -162,16 +162,20 @@ export function parseLocalizedNumber(
       s = s.replace(/,/g, '');
     } else {
       const [intPart, fracPart] = parts;
+      const integerDigits = intPart.replace(/^-/, '');
       if (fracPart.length !== 3) {
         // 1 hoặc 2 chữ số sau dấu phẩy ("960,00", "5,55", "4,59", "0,5") -> 100% là dấu thập phân
         s = s.replace(',', '.');
-      } else if (/^-?0$/.test(intPart) || opts?.isVietnameseLocale) {
+      } else if (!integerDigits || /^0+$/.test(integerDigits) || opts?.isVietnameseLocale) {
         // "0,973" hoặc batch đang ở định dạng Việt Nam -> dấu thập phân
         s = s.replace(',', '.');
-      } else if (opts?.isVietnameseLocale === false) {
+      } else if (
+        opts?.isVietnameseLocale === false &&
+        (!opts?.isWeightKg || integerDigits.length <= 3)
+      ) {
         // "2,767", "1,440" ở định dạng US -> dấu phân cách hàng nghìn
         s = s.replace(',', '');
-      } else if (opts?.isWeightKg && intPart.replace(/^-/, '').length <= 3) {
+      } else if (opts?.isWeightKg && integerDigits.length > 0 && integerDigits.length <= 3) {
         throw new AmbiguousLocalizedNumberError();
       } else if (!opts?.isWeightKg && fracPart.endsWith('0')) {
         s = s.replace(',', '');
@@ -186,15 +190,16 @@ export function parseLocalizedNumber(
       s = s.replace(/\./g, '');
     } else {
       const [intPart, fracPart] = parts;
+      const integerDigits = intPart.replace(/^-/, '');
       // Nếu có 1 hoặc 2 chữ số sau dấu chấm ("960.00", "5.55", "4.59", "0.87", "0.50") -> 100% là dấu thập phân (giữ nguyên '.')
       // Chỉ khi có đúng 3 chữ số sau dấu chấm và phần nguyên khác 0 (VD: "2.767", "1.440"):
-      if (fracPart.length === 3 && !/^-?0$/.test(intPart)) {
-        if (opts?.isVietnameseLocale === true) {
+      if (fracPart.length === 3 && integerDigits.length > 0 && !/^0+$/.test(integerDigits)) {
+        if (opts?.isVietnameseLocale === true && (!opts?.isWeightKg || integerDigits.length <= 3)) {
           s = s.replace('.', '');
         } else if (
           opts?.isWeightKg &&
           opts?.isVietnameseLocale === undefined &&
-          intPart.replace(/^-/, '').length <= 3
+          integerDigits.length > 0 && integerDigits.length <= 3
         ) {
           throw new AmbiguousLocalizedNumberError();
         } else if (!opts?.isWeightKg && opts?.isVietnameseLocale !== false && fracPart.endsWith('0')) {
@@ -573,7 +578,7 @@ export function parseDispatchSheet(
       pickupAddress,
       goodsDescription,
       totalQuantity,
-      totalWeight: Math.round(totalWeight * 100) / 100,
+      totalWeight,
       totalVolume: Math.round(totalVolume * 1000) / 1000,
       deliveryAddress,
       province,
@@ -590,7 +595,7 @@ export function parseDispatchSheet(
   }
 
   const totalPackages = rows.reduce((sum, r) => sum + r.totalQuantity, 0);
-  const totalWeight = Math.round(rows.reduce((sum, r) => sum + r.totalWeight, 0) * 100) / 100;
+  const totalWeight = rows.reduce((sum, r) => sum + r.totalWeight, 0);
   const totalVolume = Math.round(rows.reduce((sum, r) => sum + r.totalVolume, 0) * 1000) / 1000;
 
   return {
