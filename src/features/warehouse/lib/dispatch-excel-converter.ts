@@ -90,8 +90,8 @@ export function formatExcelDate(rawDate: unknown): string {
  * Tự động nhận diện xem tập dữ liệu chuỗi số đang dùng định dạng Việt Nam ('#.##0,00': chấm phần nghìn, phẩy thập phân)
  * hay định dạng Quốc tế / US ('#,##0.00': phẩy phần nghìn, chấm thập phân).
  */
-export function detectVietnameseNumberLocale(samples?: unknown[]): boolean {
-  if (!samples || samples.length === 0) return false;
+export function detectVietnameseNumberLocale(samples?: unknown[]): boolean | undefined {
+  if (!samples || samples.length === 0) return undefined;
   let vnScore = 0;
   let usScore = 0;
 
@@ -100,28 +100,44 @@ export function detectVietnameseNumberLocale(samples?: unknown[]): boolean {
     const s = item.trim().replace(/\s+/g, '');
     if (!s) continue;
 
-    if (s.includes('.') && s.includes(',')) {
-      if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-        vnScore += 5; // VD: "2.767,00", "1.440,00"
-      } else {
-        usScore += 5; // VD: "2,767.00", "1,440.00"
-      }
-    } else if (/^-?\d+,\d{1,2}$/.test(s) || /^-?0,\d{3}$/.test(s)) {
+    if (/^-?\d{1,3}(?:\.\d{3})+,\d+$/.test(s)) {
+      vnScore += 5; // VD: "2.767,00", "1.440,00"
+    } else if (/^-?\d{1,3}(?:,\d{3})+\.\d+$/.test(s)) {
+      usScore += 5; // VD: "2,767.00", "1,440.00"
+    } else if (/^-?\d+,\d{1,2}$/.test(s)) {
       vnScore += 3; // VD: "960,00", "5,55", "4,59", "0,87"
-    } else if (/^-?\d+\.\d{1,2}$/.test(s) || /^-?0\.\d{3}$/.test(s)) {
+    } else if (/^-?\d+\.\d{1,2}$/.test(s)) {
       usScore += 3; // VD: "960.00", "5.55", "4.59", "0.87"
     }
   }
 
+  if (vnScore === usScore) return undefined;
   return vnScore > usScore;
 }
 
+function formatClipboardMetric(value: number): string {
+  const formatted = String(value).replace('.', ',');
+  const threeFractionDigits = /^(-?\d+),(\d{3})$/.exec(formatted);
+  if (threeFractionDigits && threeFractionDigits[1].replace(/^-/, '').length <= 3) {
+    return `${formatted}0`;
+  }
+  return formatted;
+}
+
 /**
- * Chuẩn hóa chuỗi số từ Excel / Clipboard (tự động xử lý chuẩn xác 100% cả 2 hệ định dạng):
+ * Chuẩn hóa chuỗi số từ Excel / Clipboard theo định dạng US hoặc Việt Nam.
+ * Khi chưa biết locale, số kg mơ hồ giữa số thập phân và dấu nhóm hàng nghìn sẽ được yêu cầu nhập rõ thay vì tự đoán.
  * - Định dạng US/Quốc tế ('#,##0.00'): "2,767.00" -> 2767, "1,440.00" -> 1440, "960.00" -> 960, "5.55" -> 5.55
  * - Định dạng Việt Nam ('#.##0,00'): "2.767,00" -> 2767, "1.440,00" -> 1440, "960,00" -> 960, "5,55" -> 5.55
  * Triệt tiêu hoàn toàn lỗi nhân 100 ("890,00" / "890.00" -> 89000) và lỗi chia 1000 ("2.767,00" / "2,767.00" -> 2.767).
  */
+export class AmbiguousLocalizedNumberError extends Error {
+  constructor() {
+    super('Number format is ambiguous; specify the decimal and thousands separators.');
+    this.name = 'AmbiguousLocalizedNumberError';
+  }
+}
+
 export function parseLocalizedNumber(
   raw: unknown,
   options?: { isVietnameseLocale?: boolean; isWeightKg?: boolean } | boolean
@@ -154,14 +170,22 @@ export function parseLocalizedNumber(
       s = s.replace(/,/g, '');
     } else {
       const [intPart, fracPart] = parts;
-      if (fracPart.length !== 3) {
+      const integerDigits = intPart.replace(/^-/, '');
+      if (fracPart.length !== 3 || !integerDigits || /^0+$/.test(integerDigits)) {
         // 1 hoặc 2 chữ số sau dấu phẩy ("960,00", "5,55", "4,59", "0,5") -> 100% là dấu thập phân
         s = s.replace(',', '.');
-      } else if (/^-?0$/.test(intPart) || opts?.isVietnameseLocale) {
+      } else if (opts?.isVietnameseLocale === true) {
         // "0,973" hoặc batch đang ở định dạng Việt Nam -> dấu thập phân
         s = s.replace(',', '.');
-      } else if (opts?.isVietnameseLocale === false || fracPart.endsWith('0') || opts?.isWeightKg) {
+      } else if (
+        opts?.isVietnameseLocale === false &&
+        (!opts?.isWeightKg || integerDigits.length <= 3)
+      ) {
         // "2,767", "1,440" ở định dạng US -> dấu phân cách hàng nghìn
+        s = s.replace(',', '');
+      } else if (opts?.isWeightKg && integerDigits.length > 0 && integerDigits.length <= 3) {
+        throw new AmbiguousLocalizedNumberError();
+      } else if (!opts?.isWeightKg && fracPart.endsWith('0')) {
         s = s.replace(',', '');
       } else {
         s = s.replace(',', '.');
@@ -176,12 +200,19 @@ export function parseLocalizedNumber(
       const [intPart, fracPart] = parts;
       // Nếu có 1 hoặc 2 chữ số sau dấu chấm ("960.00", "5.55", "4.59", "0.87", "0.50") -> 100% là dấu thập phân (giữ nguyên '.')
       // Chỉ khi có đúng 3 chữ số sau dấu chấm và phần nguyên khác 0 (VD: "2.767", "1.440"):
-      if (
-        fracPart.length === 3 &&
-        !/^-?0$/.test(intPart) &&
-        (opts?.isVietnameseLocale !== false && (opts?.isVietnameseLocale || opts?.isWeightKg || fracPart.endsWith('0')))
-      ) {
-        s = s.replace('.', '');
+      const integerDigits = intPart.replace(/^-/, '');
+      if (fracPart.length === 3 && integerDigits.length > 0 && !/^0+$/.test(integerDigits)) {
+        if (opts?.isVietnameseLocale === true && (!opts?.isWeightKg || integerDigits.length <= 3)) {
+          s = s.replace('.', '');
+        } else if (
+          opts?.isWeightKg &&
+          opts?.isVietnameseLocale === undefined &&
+          integerDigits.length > 0 && integerDigits.length <= 3
+        ) {
+          throw new AmbiguousLocalizedNumberError();
+        } else if (!opts?.isWeightKg && opts?.isVietnameseLocale !== false && fracPart.endsWith('0')) {
+          s = s.replace('.', '');
+        }
       }
     }
   }
@@ -555,7 +586,7 @@ export function parseDispatchSheet(
       pickupAddress,
       goodsDescription,
       totalQuantity,
-      totalWeight: Math.round(totalWeight * 100) / 100,
+      totalWeight,
       totalVolume: Math.round(totalVolume * 1000) / 1000,
       deliveryAddress,
       province,
@@ -572,7 +603,7 @@ export function parseDispatchSheet(
   }
 
   const totalPackages = rows.reduce((sum, r) => sum + r.totalQuantity, 0);
-  const totalWeight = Math.round(rows.reduce((sum, r) => sum + r.totalWeight, 0) * 100) / 100;
+  const totalWeight = rows.reduce((sum, r) => sum + r.totalWeight, 0);
   const totalVolume = Math.round(rows.reduce((sum, r) => sum + r.totalVolume, 0) * 1000) / 1000;
 
   return {
@@ -694,8 +725,8 @@ export function generateClipboardTsv(
         r.pickupAddress,
         r.goodsDescription,
         String(r.totalQuantity),
-        String(r.totalWeight).replace('.', ','),
-        String(r.totalVolume).replace('.', ','),
+        formatClipboardMetric(r.totalWeight),
+        formatClipboardMetric(r.totalVolume),
         r.deliveryAddress,
         r.province,
         r.accompanyingDocs || '',
