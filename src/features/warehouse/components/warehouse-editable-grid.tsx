@@ -531,8 +531,7 @@ export function mapPastedColsToRow(
   defaultPickup = '',
   isVietnameseLocale?: boolean
 ): WarehouseRowItem {
-  const vnLocale =
-    isVietnameseLocale !== undefined ? isVietnameseLocale : detectVietnameseNumberLocale(cols);
+  const vnLocale = isVietnameseLocale;
 
   // Check if pasted row matches Dispatch Sheet Layout (with STT & Điều hành: cols[2] is Mã đơn hàng, cols[7..9] are Số thùng / Số kg / Số khối)
   const isDispatchWithStt =
@@ -644,7 +643,27 @@ export function parsePastedRows(
   dataRows: string[][],
   defaultPickup = ''
 ): { rows: WarehouseRowItem[]; errors: Array<{ line: number; message: string }> } {
-  const numericCells = dataRows.flatMap((cols) => cols.filter((cell) => isNumericTsvCell(cell)));
+  const numericCells = dataRows.flatMap((cols) => {
+    const isDispatchWithStt =
+      cols.length >= 12 &&
+      /^\d{1,4}$/.test(cols[0]?.trim() || '') &&
+      isNumericTsvCell(cols[7]) &&
+      (isNumericTsvCell(cols[8]) || isNumericTsvCell(cols[9]) || isDateLikeTsvCell(cols[5]));
+    const isDispatchFromCode =
+      !isDispatchWithStt &&
+      cols.length >= 10 &&
+      isDateLikeTsvCell(cols[3]) &&
+      isNumericTsvCell(cols[5]) &&
+      (isNumericTsvCell(cols[6]) || isNumericTsvCell(cols[7]));
+
+    if (isDispatchWithStt || isDispatchFromCode) {
+      const base = isDispatchWithStt ? 2 : 0;
+      return cols.slice(base + 5, base + 8);
+    }
+
+    const offset = hasSttColumn(cols) ? 1 : 0;
+    return cols.slice(offset + 3, offset + 6);
+  });
   const locale = detectVietnameseNumberLocale(numericCells);
   const rows: WarehouseRowItem[] = [];
   const errors: Array<{ line: number; message: string }> = [];

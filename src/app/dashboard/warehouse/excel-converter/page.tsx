@@ -250,7 +250,7 @@ export default function WarehouseExcelConverterPage() {
     [rows]
   );
   const totalWeight = useMemo(
-    () => Math.round(rows.reduce((sum, r) => sum + (Number(r.totalWeight) || 0), 0) * 100) / 100,
+    () => rows.reduce((sum, r) => sum + (Number(r.totalWeight) || 0), 0),
     [rows]
   );
   const totalVolume = useMemo(
@@ -390,7 +390,7 @@ export default function WarehouseExcelConverterPage() {
                   </span>
                   <span className='text-blue-300 dark:text-blue-700'>&bull;</span>
                   <span className='text-emerald-700 dark:text-emerald-400 font-black'>
-                    {totalWeight.toLocaleString('vi-VN')} kg
+                    {totalWeight.toLocaleString('vi-VN', { maximumFractionDigits: 20 })} kg
                   </span>
                   <span className='text-blue-300 dark:text-blue-700'>&bull;</span>
                   <span className='text-purple-700 dark:text-purple-300 font-black'>
