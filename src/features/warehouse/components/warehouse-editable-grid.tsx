@@ -51,6 +51,7 @@ import { WarehouseExcelImportModal } from './warehouse-excel-import-modal';
 import { WarehouseDestinationModal } from './warehouse-destination-modal';
 import { DestinationHubInfoCard, resolveHubOption } from './destination-hub-info-card';
 import {
+  AmbiguousLocalizedNumberError,
   detectVietnameseNumberLocale,
   parseLocalizedNumber,
   parseLocalizedQuantity
@@ -1535,7 +1536,16 @@ function WeightCell({ getValue, row, column, table }: CellContext<WarehouseRowIt
     const text = e.clipboardData.getData('text');
     if (!text || text.includes('\t') || text.includes('\n')) return;
     e.preventDefault();
-    const parsed = parseLocalizedNumber(text, { isWeightKg: true });
+    let parsed: number;
+    try {
+      parsed = parseLocalizedNumber(text, { isWeightKg: true });
+    } catch (error) {
+      if (error instanceof AmbiguousLocalizedNumberError) {
+        toast.error('Định dạng số kg chưa rõ. Hãy nhập rõ dấu thập phân và dấu phân cách hàng nghìn.');
+        return;
+      }
+      throw error;
+    }
     setValue(parsed);
     table.options.meta?.updateData(row.index, column.id, parsed);
   };

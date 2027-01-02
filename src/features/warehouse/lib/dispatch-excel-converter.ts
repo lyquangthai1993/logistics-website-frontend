@@ -117,11 +117,19 @@ export function detectVietnameseNumberLocale(samples?: unknown[]): boolean {
 }
 
 /**
- * Chuẩn hóa chuỗi số từ Excel / Clipboard (tự động xử lý chuẩn xác 100% cả 2 hệ định dạng):
+ * Chuẩn hóa chuỗi số từ Excel / Clipboard theo định dạng US hoặc Việt Nam.
+ * Khi chưa biết locale, số kg mơ hồ giữa số thập phân và dấu nhóm hàng nghìn sẽ được yêu cầu nhập rõ thay vì tự đoán.
  * - Định dạng US/Quốc tế ('#,##0.00'): "2,767.00" -> 2767, "1,440.00" -> 1440, "960.00" -> 960, "5.55" -> 5.55
  * - Định dạng Việt Nam ('#.##0,00'): "2.767,00" -> 2767, "1.440,00" -> 1440, "960,00" -> 960, "5,55" -> 5.55
  * Triệt tiêu hoàn toàn lỗi nhân 100 ("890,00" / "890.00" -> 89000) và lỗi chia 1000 ("2.767,00" / "2,767.00" -> 2.767).
  */
+export class AmbiguousLocalizedNumberError extends Error {
+  constructor() {
+    super('Number format is ambiguous; specify the decimal and thousands separators.');
+    this.name = 'AmbiguousLocalizedNumberError';
+  }
+}
+
 export function parseLocalizedNumber(
   raw: unknown,
   options?: { isVietnameseLocale?: boolean; isWeightKg?: boolean } | boolean
@@ -160,8 +168,12 @@ export function parseLocalizedNumber(
       } else if (/^-?0$/.test(intPart) || opts?.isVietnameseLocale) {
         // "0,973" hoặc batch đang ở định dạng Việt Nam -> dấu thập phân
         s = s.replace(',', '.');
-      } else if (opts?.isVietnameseLocale === false || fracPart.endsWith('0') || opts?.isWeightKg) {
+      } else if (opts?.isVietnameseLocale === false) {
         // "2,767", "1,440" ở định dạng US -> dấu phân cách hàng nghìn
+        s = s.replace(',', '');
+      } else if (opts?.isWeightKg && intPart.replace(/^-/, '').length <= 3) {
+        throw new AmbiguousLocalizedNumberError();
+      } else if (!opts?.isWeightKg && fracPart.endsWith('0')) {
         s = s.replace(',', '');
       } else {
         s = s.replace(',', '.');
@@ -176,12 +188,18 @@ export function parseLocalizedNumber(
       const [intPart, fracPart] = parts;
       // Nếu có 1 hoặc 2 chữ số sau dấu chấm ("960.00", "5.55", "4.59", "0.87", "0.50") -> 100% là dấu thập phân (giữ nguyên '.')
       // Chỉ khi có đúng 3 chữ số sau dấu chấm và phần nguyên khác 0 (VD: "2.767", "1.440"):
-      if (
-        fracPart.length === 3 &&
-        !/^-?0$/.test(intPart) &&
-        (opts?.isVietnameseLocale !== false && (opts?.isVietnameseLocale || opts?.isWeightKg || fracPart.endsWith('0')))
-      ) {
-        s = s.replace('.', '');
+      if (fracPart.length === 3 && !/^-?0$/.test(intPart)) {
+        if (opts?.isVietnameseLocale === true) {
+          s = s.replace('.', '');
+        } else if (
+          opts?.isWeightKg &&
+          opts?.isVietnameseLocale === undefined &&
+          intPart.replace(/^-/, '').length <= 3
+        ) {
+          throw new AmbiguousLocalizedNumberError();
+        } else if (!opts?.isWeightKg && opts?.isVietnameseLocale !== false && fracPart.endsWith('0')) {
+          s = s.replace('.', '');
+        }
       }
     }
   }
