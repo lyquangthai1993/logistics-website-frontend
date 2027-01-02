@@ -556,13 +556,13 @@ export function mapPastedColsToRow(
       rawCode === '(TỰ SINH KHI LƯU)' || rawCode.startsWith('(TỰ SINH') ? '' : rawCode;
     const pickupAddress = (cols[base + 2] || '').trim() || defaultPickup;
     const goodsDescription = (cols[base + 4] || '').trim() || 'Hàng hóa tiếp nhận';
-    const totalQuantity = parseLocalizedQuantity(cols[base + 5], vnLocale, 1);
+    const totalQuantity = parseLocalizedQuantity(cols[base + 5], vnLocale ?? false, 1);
     const totalWeight = parseLocalizedNumber(cols[base + 6], {
       isVietnameseLocale: vnLocale,
       isWeightKg: true
     });
     const totalVolume = parseLocalizedNumber(cols[base + 7], {
-      isVietnameseLocale: vnLocale,
+      isVietnameseLocale: vnLocale ?? false,
       isWeightKg: false
     });
     const deliveryAddress = (cols[base + 9] || '').trim();
@@ -596,13 +596,13 @@ export function mapPastedColsToRow(
 
   const pickupAddress = cols[offset + 1]?.trim() || defaultPickup;
   const goodsDescription = cols[offset + 2]?.trim() || 'Hàng hóa tiếp nhận';
-  const totalQuantity = parseLocalizedQuantity(cols[offset + 3], vnLocale, 1);
+  const totalQuantity = parseLocalizedQuantity(cols[offset + 3], vnLocale ?? false, 1);
   const totalWeight = parseLocalizedNumber(cols[offset + 4], {
     isVietnameseLocale: vnLocale,
     isWeightKg: true
   });
   const totalVolume = parseLocalizedNumber(cols[offset + 5], {
-    isVietnameseLocale: vnLocale,
+    isVietnameseLocale: vnLocale ?? false,
     isWeightKg: false
   });
   const deliveryAddress = cols[offset + 6]?.trim() || '';
@@ -638,6 +638,30 @@ export function mapPastedColsToRow(
     accompanyingDocs,
     notes
   };
+}
+
+export function parsePastedRows(
+  dataRows: string[][],
+  defaultPickup = ''
+): { rows: WarehouseRowItem[]; errors: Array<{ line: number; message: string }> } {
+  const numericCells = dataRows.flatMap((cols) => cols.filter((cell) => isNumericTsvCell(cell)));
+  const locale = detectVietnameseNumberLocale(numericCells);
+  const rows: WarehouseRowItem[] = [];
+  const errors: Array<{ line: number; message: string }> = [];
+
+  dataRows.forEach((cols, index) => {
+    try {
+      rows.push(mapPastedColsToRow(cols, defaultPickup, locale));
+    } catch (error) {
+      if (error instanceof AmbiguousLocalizedNumberError) {
+        errors.push({ line: index + 1, message: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
+
+  return { rows: errors.length > 0 ? [] : rows, errors };
 }
 
 // ── Stable Cell Components (Defined Outside to Prevent Unmounting & Focus Loss) ──
@@ -2386,13 +2410,14 @@ export function WarehouseEditableGrid({
       const dataRows = parsedMatrix.filter(
         (cols) => !isTsvHeaderRow(cols) && cols.some((c) => c.trim() !== '')
       );
-      const numericCells = dataRows.flatMap((cols) => cols.filter((c) => isNumericTsvCell(c)));
-      const isVietnameseLocale = detectVietnameseNumberLocale(numericCells);
-      const parsedRows: WarehouseRowItem[] = dataRows.map((cols) =>
-        mapPastedColsToRow(cols, defaultPickup, isVietnameseLocale)
-      );
-
-      applyPastedRows(parsedRows);
+      const parsed = parsePastedRows(dataRows, defaultPickup);
+      if (parsed.errors.length > 0) {
+        toast.error(
+          `Không thể dán dòng ${parsed.errors.map((error) => error.line).join(', ')}: định dạng số kg chưa rõ; hãy nhập dấu thập phân hoặc nhóm hàng nghìn nhất quán.`
+        );
+        return;
+      }
+      applyPastedRows(parsed.rows);
     },
     [applyPastedRows, rows]
   );
@@ -2408,13 +2433,14 @@ export function WarehouseEditableGrid({
           const dataRows = parsedMatrix.filter(
             (cols) => !isTsvHeaderRow(cols) && cols.some((c) => c.trim() !== '')
           );
-          const numericCells = dataRows.flatMap((cols) => cols.filter((c) => isNumericTsvCell(c)));
-          const isVietnameseLocale = detectVietnameseNumberLocale(numericCells);
-          const parsedRows: WarehouseRowItem[] = dataRows.map((cols) =>
-            mapPastedColsToRow(cols, defaultPickup, isVietnameseLocale)
-          );
-
-          applyPastedRows(parsedRows);
+          const parsed = parsePastedRows(dataRows, defaultPickup);
+          if (parsed.errors.length > 0) {
+            toast.error(
+              `Không thể dán dòng ${parsed.errors.map((error) => error.line).join(', ')}: định dạng số kg chưa rõ; hãy nhập dấu thập phân hoặc nhóm hàng nghìn nhất quán.`
+            );
+            return;
+          }
+          applyPastedRows(parsed.rows);
         } else {
           toast.info('Clipboard không chứa dữ liệu dạng bảng từ Excel');
         }

@@ -287,13 +287,13 @@ export function WarehouseExcelImportModal({
           continue;
         }
 
-        const totalQuantity = parseLocalizedQuantity(totalQuantityRaw, isVietnameseLocale, 1);
+        const totalQuantity = parseLocalizedQuantity(totalQuantityRaw, isVietnameseLocale ?? false, 1);
         const totalWeight = parseLocalizedNumber(totalWeightRaw, {
           isVietnameseLocale,
           isWeightKg: true
         });
         const totalVolume = parseLocalizedNumber(totalVolumeRaw, {
-          isVietnameseLocale,
+          isVietnameseLocale: isVietnameseLocale ?? false,
           isWeightKg: false
         });
 
