@@ -100,12 +100,10 @@ export function detectVietnameseNumberLocale(samples?: unknown[]): boolean | und
     const s = item.trim().replace(/\s+/g, '');
     if (!s) continue;
 
-    if (s.includes('.') && s.includes(',')) {
-      if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
-        vnScore += 5; // VD: "2.767,00", "1.440,00"
-      } else {
-        usScore += 5; // VD: "2,767.00", "1,440.00"
-      }
+    if (/^-?\d{1,3}(?:\.\d{3})+,\d+$/.test(s)) {
+      vnScore += 5; // VD: "2.767,00", "1.440,00"
+    } else if (/^-?\d{1,3}(?:,\d{3})+\.\d+$/.test(s)) {
+      usScore += 5; // VD: "2,767.00", "1,440.00"
     } else if (/^-?\d+,\d{1,2}$/.test(s)) {
       vnScore += 3; // VD: "960,00", "5,55", "4,59", "0,87"
     } else if (/^-?\d+\.\d{1,2}$/.test(s)) {
@@ -115,6 +113,15 @@ export function detectVietnameseNumberLocale(samples?: unknown[]): boolean | und
 
   if (vnScore === usScore) return undefined;
   return vnScore > usScore;
+}
+
+function formatClipboardMetric(value: number): string {
+  const formatted = String(value).replace('.', ',');
+  const threeFractionDigits = /^(-?\d+),(\d{3})$/.exec(formatted);
+  if (threeFractionDigits && threeFractionDigits[1].replace(/^-/, '').length <= 3) {
+    return `${formatted}0`;
+  }
+  return formatted;
 }
 
 /**
@@ -718,8 +725,8 @@ export function generateClipboardTsv(
         r.pickupAddress,
         r.goodsDescription,
         String(r.totalQuantity),
-        String(r.totalWeight).replace('.', ','),
-        String(r.totalVolume).replace('.', ','),
+        formatClipboardMetric(r.totalWeight),
+        formatClipboardMetric(r.totalVolume),
         r.deliveryAddress,
         r.province,
         r.accompanyingDocs || '',

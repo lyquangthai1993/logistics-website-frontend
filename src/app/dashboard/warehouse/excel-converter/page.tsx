@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useDropzone } from 'react-dropzone';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
+import { formatWeight } from '@/lib/format';
 import {
   IconFileSpreadsheet,
   IconDownload,
@@ -390,7 +391,7 @@ export default function WarehouseExcelConverterPage() {
                   </span>
                   <span className='text-blue-300 dark:text-blue-700'>&bull;</span>
                   <span className='text-emerald-700 dark:text-emerald-400 font-black'>
-                    {totalWeight.toLocaleString('vi-VN', { maximumFractionDigits: 20 })} kg
+                    {formatWeight(totalWeight)} kg
                   </span>
                   <span className='text-blue-300 dark:text-blue-700'>&bull;</span>
                   <span className='text-purple-700 dark:text-purple-300 font-black'>
