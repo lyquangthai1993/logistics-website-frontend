@@ -198,9 +198,9 @@ export function parseLocalizedNumber(
       s = s.replace(/\./g, '');
     } else {
       const [intPart, fracPart] = parts;
+      const integerDigits = intPart.replace(/^-/, '');
       // Nếu có 1 hoặc 2 chữ số sau dấu chấm ("960.00", "5.55", "4.59", "0.87", "0.50") -> 100% là dấu thập phân (giữ nguyên '.')
       // Chỉ khi có đúng 3 chữ số sau dấu chấm và phần nguyên khác 0 (VD: "2.767", "1.440"):
-      const integerDigits = intPart.replace(/^-/, '');
       if (fracPart.length === 3 && integerDigits.length > 0 && !/^0+$/.test(integerDigits)) {
         if (opts?.isVietnameseLocale === true && (!opts?.isWeightKg || integerDigits.length <= 3)) {
           s = s.replace('.', '');
@@ -519,7 +519,7 @@ export function parseDispatchSheet(
     // Số lượng: nếu rỗng, undefined, hoặc <= 0 thì tự động gán là 1 kiện
     const totalQuantity =
       colQty !== -1
-        ? parseLocalizedQuantity(row[colQty], { isVietnameseLocale })
+        ? parseLocalizedQuantity(row[colQty], { isVietnameseLocale: isVietnameseLocale ?? false })
         : 1;
 
     // Số kg
@@ -531,7 +531,10 @@ export function parseDispatchSheet(
     // Số m³
     const totalVolume =
       colVolume !== -1
-        ? parseLocalizedNumber(row[colVolume], { isVietnameseLocale, isWeightKg: false })
+        ? parseLocalizedNumber(row[colVolume], {
+            isVietnameseLocale: isVietnameseLocale ?? false,
+            isWeightKg: false,
+          })
         : 0;
 
     // Địa chỉ giao
