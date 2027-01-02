@@ -90,8 +90,8 @@ export function formatExcelDate(rawDate: unknown): string {
  * Tự động nhận diện xem tập dữ liệu chuỗi số đang dùng định dạng Việt Nam ('#.##0,00': chấm phần nghìn, phẩy thập phân)
  * hay định dạng Quốc tế / US ('#,##0.00': phẩy phần nghìn, chấm thập phân).
  */
-export function detectVietnameseNumberLocale(samples?: unknown[]): boolean {
-  if (!samples || samples.length === 0) return false;
+export function detectVietnameseNumberLocale(samples?: unknown[]): boolean | undefined {
+  if (!samples || samples.length === 0) return undefined;
   let vnScore = 0;
   let usScore = 0;
 
@@ -113,6 +113,7 @@ export function detectVietnameseNumberLocale(samples?: unknown[]): boolean {
     }
   }
 
+  if (vnScore === usScore) return undefined;
   return vnScore > usScore;
 }
 
@@ -166,7 +167,7 @@ export function parseLocalizedNumber(
       if (fracPart.length !== 3) {
         // 1 hoặc 2 chữ số sau dấu phẩy ("960,00", "5,55", "4,59", "0,5") -> 100% là dấu thập phân
         s = s.replace(',', '.');
-      } else if (!integerDigits || /^0+$/.test(integerDigits) || opts?.isVietnameseLocale) {
+      } else if (opts?.isVietnameseLocale === true) {
         // "0,973" hoặc batch đang ở định dạng Việt Nam -> dấu thập phân
         s = s.replace(',', '.');
       } else if (
@@ -175,6 +176,8 @@ export function parseLocalizedNumber(
       ) {
         // "2,767", "1,440" ở định dạng US -> dấu phân cách hàng nghìn
         s = s.replace(',', '');
+      } else if (!integerDigits || /^0+$/.test(integerDigits)) {
+        s = s.replace(',', '.');
       } else if (opts?.isWeightKg && integerDigits.length > 0 && integerDigits.length <= 3) {
         throw new AmbiguousLocalizedNumberError();
       } else if (!opts?.isWeightKg && fracPart.endsWith('0')) {
@@ -193,7 +196,7 @@ export function parseLocalizedNumber(
       const integerDigits = intPart.replace(/^-/, '');
       // Nếu có 1 hoặc 2 chữ số sau dấu chấm ("960.00", "5.55", "4.59", "0.87", "0.50") -> 100% là dấu thập phân (giữ nguyên '.')
       // Chỉ khi có đúng 3 chữ số sau dấu chấm và phần nguyên khác 0 (VD: "2.767", "1.440"):
-      if (fracPart.length === 3 && integerDigits.length > 0 && !/^0+$/.test(integerDigits)) {
+      if (fracPart.length === 3 && integerDigits.length > 0) {
         if (opts?.isVietnameseLocale === true && (!opts?.isWeightKg || integerDigits.length <= 3)) {
           s = s.replace('.', '');
         } else if (
@@ -511,7 +514,7 @@ export function parseDispatchSheet(
     // Số lượng: nếu rỗng, undefined, hoặc <= 0 thì tự động gán là 1 kiện
     const totalQuantity =
       colQty !== -1
-        ? parseLocalizedQuantity(row[colQty], { isVietnameseLocale })
+        ? parseLocalizedQuantity(row[colQty], { isVietnameseLocale: isVietnameseLocale ?? false })
         : 1;
 
     // Số kg
@@ -523,7 +526,10 @@ export function parseDispatchSheet(
     // Số m³
     const totalVolume =
       colVolume !== -1
-        ? parseLocalizedNumber(row[colVolume], { isVietnameseLocale, isWeightKg: false })
+        ? parseLocalizedNumber(row[colVolume], {
+            isVietnameseLocale: isVietnameseLocale ?? false,
+            isWeightKg: false,
+          })
         : 0;
 
     // Địa chỉ giao

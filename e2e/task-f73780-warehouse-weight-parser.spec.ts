@@ -1,11 +1,17 @@
 import { expect, test } from '@playwright/test';
 import * as XLSX from 'xlsx';
-import { mapPastedColsToRow } from '../src/features/warehouse/components/warehouse-editable-grid';
+import {
+  mapPastedColsToRow,
+  parsePastedRows,
+} from '../src/features/warehouse/components/warehouse-editable-grid';
 import {
   AmbiguousLocalizedNumberError,
+  detectVietnameseNumberLocale,
+  isDispatchExcelWorkbook,
   parseDispatchSheet,
   parseLocalizedNumber,
 } from '../src/features/warehouse/lib/dispatch-excel-converter';
+import { formatWeight } from '../src/lib/format';
 import { loginAs, USER_WAREHOUSE_HCM, type LoginCredentials } from './helpers/auth';
 
 const WEIGHT_E2E_USER: LoginCredentials = process.env.WEIGHT_E2E_USERNAME
@@ -67,12 +73,13 @@ test.describe('warehouse kg clipboard number parsing', () => {
   test('preserves three decimal places in workbook rows and aggregate weight', () => {
     const workbook = XLSX.utils.book_new();
     const sheet = XLSX.utils.aoa_to_sheet([
-      ['Mã vận đơn', 'Địa chỉ nhận hàng', 'Tên hàng', 'Số kiện', 'Số kg', 'Số m³', 'Địa chỉ giao hàng', 'Tỉnh / TP'],
+      ['Mã đơn hàng', 'Địa chỉ nhận hàng', 'Tên hàng', 'Số kiện', 'Số kg', 'Số m³', 'Địa chỉ giao hàng', 'Tỉnh / TP'],
       ['WPR-BOOK-1', 'Pickup', 'Goods', 1, 1955.415, 0, 'Delivery', 'TP.HCM'],
     ]);
     XLSX.utils.book_append_sheet(workbook, sheet, 'Điều hành');
 
     const parsed = parseDispatchSheet(workbook, 'Điều hành');
+    expect(isDispatchExcelWorkbook(workbook)).toBe(true);
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0].totalWeight).toBe(1955.415);
     expect(parsed.totalWeight).toBe(1955.415);
@@ -87,6 +94,47 @@ test.describe('warehouse kg clipboard number parsing', () => {
     expect(parseLocalizedNumber('1955,415', { isVietnameseLocale: false })).toBe(1955415);
     expect(parseLocalizedNumber('1955.415', { isWeightKg: true, isVietnameseLocale: true })).toBe(1955.415);
   });
+
+  test('does not infer US when a pasted batch has no locale signal', () => {
+    expect(detectVietnameseNumberLocale(['1,955', '1', '0'])).toBeUndefined();
+    expect(detectVietnameseNumberLocale(['4,59', '4.59'])).toBeUndefined();
+    expect(() =>
+      mapPastedColsToRow(
+        ['WPR-AMB-1', 'Pickup', 'Goods', '1', '1,955', '0', 'Delivery', 'TP.HCM'],
+        '',
+        detectVietnameseNumberLocale(['1,955', '1', '0']),
+      ),
+    ).toThrow(AmbiguousLocalizedNumberError);
+    const batch = parsePastedRows([
+      ['WPR-OK', 'Pickup', 'Goods', '1', '1955.415', '0', 'Delivery', 'TP.HCM'],
+      ['WPR-AMB', 'Pickup', 'Goods', '1', '1,955', '0', 'Delivery', 'TP.HCM'],
+    ]);
+    expect(batch.rows).toEqual([]);
+    expect(batch.errors.map((error) => error.line)).toEqual([2]);
+  });
+
+  test('uses explicit US or Vietnamese grouping for zero-padded non-weight columns', () => {
+    expect(parseLocalizedNumber('00,120', { isVietnameseLocale: false })).toBe(120);
+    expect(parseLocalizedNumber('00.120', { isVietnameseLocale: true })).toBe(120);
+
+    const usRows = parsePastedRows([
+      ['WPR-US-1', 'Pickup', 'Goods', '1', '12.50', '0', 'Delivery', 'TP.HCM'],
+      ['WPR-US-2', 'Pickup', 'Goods', '1,955', '4.25', '00,120', 'Delivery', 'TP.HCM'],
+    ]);
+    expect(usRows.rows[1].totalQuantity).toBe(1955);
+    expect(usRows.rows[1].totalVolume).toBe(120);
+
+    const vnRows = parsePastedRows([
+      ['WPR-VN-1', 'Pickup', 'Goods', '1', '12,50', '0', 'Delivery', 'TP.HCM'],
+      ['WPR-VN-2', 'Pickup', 'Goods', '1.955', '4,25', '00.120', 'Delivery', 'TP.HCM'],
+    ]);
+    expect(vnRows.rows[1].totalQuantity).toBe(1955);
+    expect(vnRows.rows[1].totalVolume).toBe(120);
+  });
+
+  test('formats weights to the precision retained by import and storage', () => {
+    expect(formatWeight(1955.415)).toBe('1.955,415');
+  });
 });
 
 test.describe('warehouse weight correction end-to-end', () => {
@@ -98,21 +146,57 @@ test.describe('warehouse weight correction end-to-end', () => {
     await page.getByRole('button', { name: /Tạo đơn nhập mới/ }).click();
 
     const weightInput = page.getByTestId('input-weight-0');
-    await weightInput.fill('1955.415');
-    await expect(weightInput).toHaveValue('1955.415');
+    await weightInput.fill('12.5');
+    await expect(weightInput).toHaveValue('12.5');
 
-    const tsv = 'WPR-TSV-E2E\tPickup test\tGoods test\t1\t1955,415\t0\tDelivery test\tTP.HCM';
+    const tsv = 'WPR-TSV-E2E\tPickup test\tGoods test\t1\t2387,625\t0\tDelivery test\tTP.HCM';
     await weightInput.evaluate((element, text) => {
       const data = new DataTransfer();
       data.setData('text', text);
       element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
     }, tsv);
-    await expect(page.getByTestId('input-weight-0')).toHaveValue('1955.415');
+    await expect(page.getByTestId('input-weight-0')).toHaveValue('2387.625');
+
+    await weightInput.fill('88.8');
+    const ambiguousTsv = 'WPR-AMB-E2E\tPickup test\tGoods test\t1\t1,955\t0\tDelivery test\tTP.HCM';
+    await weightInput.evaluate((element, text) => {
+      const data = new DataTransfer();
+      data.setData('text', text);
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
+    }, ambiguousTsv);
+    await expect(page.getByText(/Không thể dán dòng 1/).first()).toBeVisible();
+    await expect(weightInput).toHaveValue('88.8');
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          readText: async () =>
+            'WPR-CLIPBOARD-E2E\tPickup test\tGoods test\t1\t256,12\t0\tDelivery test\tTP.HCM',
+        },
+      });
+    });
+    await page.locator('button').filter({ hasText: /D.*t.*Excel/ }).click();
+    await expect(page.getByTestId('input-weight-1')).toHaveValue('256.12');
+
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          readText: async () =>
+            'WPR-AMB-CLIPBOARD-E2E\tPickup test\tGoods test\t1\t1,955\t0\tDelivery test\tTP.HCM',
+        },
+      });
+    });
+    await page.locator('button').filter({ hasText: /D.*t.*Excel/ }).click();
+    await expect(page.getByText(/Không thể dán dòng 1/).last()).toBeVisible();
+    await expect(page.getByTestId('input-weight-1')).toHaveValue('256.12');
+    await expect(page.getByTestId('input-weight-2')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Import Excel' }).click();
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.aoa_to_sheet([
-      ['Mã vận đơn', 'Địa chỉ nhận hàng', 'Tên hàng', 'Số kiện', 'Số kg', 'Số m³', 'Địa chỉ giao hàng', 'Tỉnh / TP'],
+      ['Mã đơn hàng', 'Địa chỉ nhận hàng', 'Tên hàng', 'Số kiện', 'Số kg', 'Số m³', 'Địa chỉ giao hàng', 'Tỉnh / TP'],
       ['WPR-XLSX-E2E', 'Pickup test', 'Goods test', 1, 1955.415, 0, 'Delivery test', 'TP.HCM'],
     ]);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Điều hành');
@@ -125,7 +209,7 @@ test.describe('warehouse weight correction end-to-end', () => {
     await expect(page.getByText('WPR-XLSX-E2E')).toBeVisible();
     await expect(page.getByRole('cell', { name: '1.955,415' })).toBeVisible();
     await page.getByRole('button', { name: /Đưa 1 dòng vào bảng kê/ }).click();
-    await expect(page.getByTestId('input-weight-0')).toHaveValue('1955.415');
+    await expect(page.getByTestId('input-weight-2')).toHaveValue('1955.415');
     await page.screenshot({
       path: testInfo.outputPath('warehouse-weight-review-verified.png'),
       fullPage: true,
