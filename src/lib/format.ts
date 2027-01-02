@@ -31,7 +31,7 @@ export function formatMetricNumber(
 }
 
 export function formatWeight(value: number | string | null | undefined): string {
-  return formatMetricNumber(value, 2);
+  return formatMetricNumber(value, 3);
 }
 
 export function formatVolume(value: number | string | null | undefined): string {

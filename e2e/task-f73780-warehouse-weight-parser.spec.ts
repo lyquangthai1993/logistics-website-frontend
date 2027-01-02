@@ -1,4 +1,4 @@
-﻿import { expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import * as XLSX from 'xlsx';
 import {
@@ -145,6 +145,28 @@ test.describe('warehouse kg clipboard number parsing', () => {
     expect(batch.errors.map((error) => error.line)).toEqual([1]);
   });
 
+  test('parses unresolved TSV text volume 1.410 as 1.41', () => {
+    const batch = parsePastedRows([
+      ['WPR-VOLUME-TSV', 'Pickup', 'Goods', '1', '1955.515', '1.410', 'Delivery', 'TP.HCM'],
+    ]);
+    expect(batch.errors).toEqual([]);
+    expect(batch.rows).toHaveLength(1);
+    expect(batch.rows[0].totalWeight).toBe(1955.515);
+    expect(batch.rows[0].totalVolume).toBe(1.41);
+  });
+
+  test('parses workbook text volume 1.410 as 1.41', () => {
+    const workbook = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['M\u00e3 \u0111\u01a1n h\u00e0ng', '\u0110\u1ecba ch\u1ec9 nh\u1eadn h\u00e0ng', 'T\u00ean h\u00e0ng', 'S\u1ed1 ki\u1ec7n', 'S\u1ed1 kg', 'S\u1ed1 m\u00b3', '\u0110\u1ecba ch\u1ec9 giao h\u00e0ng', 'T\u1ec9nh / TP'],
+      ['WPR-BOOK-VOLUME', 'Pickup', 'Goods', 1, 1955.515, '1.410', 'Delivery', 'TP.HCM'],
+    ]);
+    XLSX.utils.book_append_sheet(workbook, sheet, 'WeightVolume');
+    const parsed = parseDispatchSheet(workbook, 'WeightVolume');
+    expect(parsed.rows[0].totalWeight).toBe(1955.515);
+    expect(parsed.rows[0].totalVolume).toBe(1.41);
+  });
+
   test('round-trips copied sub-1000 three-decimal weights through TSV without guessing', () => {
     const tsv = generateClipboardTsv(
       [
@@ -193,6 +215,8 @@ test.describe('warehouse kg clipboard number parsing', () => {
     expect(formatWeight(1955.415)).toBe('1.955,415');
     expect(formatWeight(1955.415 + 0.1)).toBe('1.955,515');
     expect(formatWeight(0.1 + 0.2)).toBe('0,3');
+    expect(formatWeight(1955.515)).toBe('1.955,515');
+    expect(formatWeight(null)).toBe('0');
   });
 });
 
@@ -208,7 +232,7 @@ test.describe('warehouse weight correction end-to-end', () => {
     const workbook = XLSX.utils.book_new();
     const worksheet = XLSX.utils.aoa_to_sheet([
       ['Mã đơn hàng', 'Địa chỉ nhận hàng', 'Tên hàng', 'Số kiện', 'Số kg', 'Số m³', 'Địa chỉ giao hàng', 'Tỉnh / TP'],
-      [orderCode, 'Test pickup', 'Test goods', 1, 1955.415, 0.415, 'Test delivery', 'TP.HCM'],
+      [orderCode, 'Test pickup', 'Test goods', 1, 1955.415, '1.410', 'Test delivery', 'TP.HCM'],
       [secondOrderCode, 'Test pickup', 'Test goods', 1, 0.1, 0, 'Test delivery', 'TP.HCM'],
     ]);
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Dispatch E2E');
@@ -223,13 +247,13 @@ test.describe('warehouse weight correction end-to-end', () => {
     await expect(page.getByText(/1\.955,515 kg/)).toBeVisible();
     const importedRow = page.locator('tbody tr').first();
     await expect(importedRow.locator('input').nth(4)).toHaveValue('1955.415');
-    await expect(importedRow.locator('input').nth(5)).toHaveValue('0.415');
+    await expect(importedRow.locator('input').nth(5)).toHaveValue('1.41');
     await page.screenshot({ path: testInfo.outputPath('dispatch-workbook-weight-summary.png'), fullPage: true });
 
     await page.getByRole('button', { name: 'Chuyển thẳng sang Nhập kho' }).click();
     await page.waitForURL(/\/dashboard\/warehouse\/inbound\?from=converter/);
     await expect(page.getByTestId('input-weight-0')).toHaveValue('1955.415');
-    await expect(page.getByTestId('input-volume-0')).toHaveValue('0.415');
+    await expect(page.getByTestId('input-volume-0')).toHaveValue('1.41');
     await page.getByPlaceholder('VD: 29C-123.45').fill(`WPR-TEST-${Date.now()}`);
 
     const saveResponsePromise = page.waitForResponse(
@@ -307,13 +331,14 @@ test.describe('warehouse weight correction end-to-end', () => {
     await expect(weightInput).toHaveValue('0.415');
     await weightInput.fill('12.5');
 
-    const tsv = 'WPR-TSV-E2E\tPickup test\tGoods test\t1\t2387,625\t0\tDelivery test\tTP.HCM';
+    const tsv = 'WPR-TSV-E2E\tPickup test\tGoods test\t1\t2387,625\t1.410\tDelivery test\tTP.HCM';
     await weightInput.evaluate((element, text) => {
       const data = new DataTransfer();
       data.setData('text', text);
       element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
     }, tsv);
     await expect(page.getByTestId('input-weight-0')).toHaveValue('2387.625');
+    await expect(page.getByTestId('input-volume-0')).toHaveValue('1.41');
 
     await weightInput.fill('88.8');
     const ambiguousTsv = 'WPR-AMB-E2E\t123.45\tGoods test\t1\t1,955\tn/a, est.\tDelivery test\tTP.HCM';
@@ -330,13 +355,14 @@ test.describe('warehouse weight correction end-to-end', () => {
         configurable: true,
         value: {
           readText: async () =>
-            'WPR-CLIPBOARD-E2E\tPickup test\tGoods test\t1\t256,12\t0\tDelivery test\tTP.HCM',
+            'WPR-CLIPBOARD-E2E\tPickup test\tGoods test\t1\t256,12\t1.410\tDelivery test\tTP.HCM',
         },
       });
     });
     await expect(page.getByText(/Không thể dán dòng 1/)).toBeHidden({ timeout: 8_000 });
     await page.locator('button').filter({ hasText: /D.*t.*Excel/ }).click();
     await expect(page.getByTestId('input-weight-1')).toHaveValue('256.12');
+    await expect(page.getByTestId('input-volume-1')).toHaveValue('1.41');
 
     await page.evaluate(() => {
       Object.defineProperty(navigator, 'clipboard', {

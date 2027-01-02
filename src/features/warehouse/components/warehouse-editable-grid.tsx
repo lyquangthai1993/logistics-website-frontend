@@ -555,13 +555,13 @@ export function mapPastedColsToRow(
       rawCode === '(TỰ SINH KHI LƯU)' || rawCode.startsWith('(TỰ SINH') ? '' : rawCode;
     const pickupAddress = (cols[base + 2] || '').trim() || defaultPickup;
     const goodsDescription = (cols[base + 4] || '').trim() || 'Hàng hóa tiếp nhận';
-    const totalQuantity = parseLocalizedQuantity(cols[base + 5], vnLocale, 1);
+    const totalQuantity = parseLocalizedQuantity(cols[base + 5], vnLocale ?? false, 1);
     const totalWeight = parseLocalizedNumber(cols[base + 6], {
       isVietnameseLocale: vnLocale,
       isWeightKg: true
     });
     const totalVolume = parseLocalizedNumber(cols[base + 7], {
-      isVietnameseLocale: vnLocale,
+      isVietnameseLocale: vnLocale ?? false,
       isWeightKg: false
     });
     const deliveryAddress = (cols[base + 9] || '').trim();
@@ -595,13 +595,13 @@ export function mapPastedColsToRow(
 
   const pickupAddress = cols[offset + 1]?.trim() || defaultPickup;
   const goodsDescription = cols[offset + 2]?.trim() || 'Hàng hóa tiếp nhận';
-  const totalQuantity = parseLocalizedQuantity(cols[offset + 3], vnLocale, 1);
+  const totalQuantity = parseLocalizedQuantity(cols[offset + 3], vnLocale ?? false, 1);
   const totalWeight = parseLocalizedNumber(cols[offset + 4], {
     isVietnameseLocale: vnLocale,
     isWeightKg: true
   });
   const totalVolume = parseLocalizedNumber(cols[offset + 5], {
-    isVietnameseLocale: vnLocale,
+    isVietnameseLocale: vnLocale ?? false,
     isWeightKg: false
   });
   const deliveryAddress = cols[offset + 6]?.trim() || '';
