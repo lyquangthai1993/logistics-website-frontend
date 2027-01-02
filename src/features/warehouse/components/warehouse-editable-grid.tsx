@@ -54,6 +54,7 @@ import {
   AmbiguousLocalizedNumberError,
   detectVietnameseNumberLocale,
   parseLocalizedNumber,
+  parseLocalizedVolume,
   parseLocalizedQuantity
 } from '../lib/dispatch-excel-converter';
 import { extractVietnamProvince } from '../lib/vietnam-provinces';
@@ -560,10 +561,7 @@ export function mapPastedColsToRow(
       isVietnameseLocale: vnLocale,
       isWeightKg: true
     });
-    const totalVolume = parseLocalizedNumber(cols[base + 7], {
-      isVietnameseLocale: vnLocale ?? false,
-      isWeightKg: false
-    });
+    const totalVolume = parseLocalizedVolume(cols[base + 7], { isVietnameseLocale: vnLocale });
     const deliveryAddress = (cols[base + 9] || '').trim();
     const col12Val = (cols[base + 10] || '').trim();
     const col12Province = extractVietnamProvince(col12Val);
@@ -600,10 +598,7 @@ export function mapPastedColsToRow(
     isVietnameseLocale: vnLocale,
     isWeightKg: true
   });
-  const totalVolume = parseLocalizedNumber(cols[offset + 5], {
-    isVietnameseLocale: vnLocale ?? false,
-    isWeightKg: false
-  });
+  const totalVolume = parseLocalizedVolume(cols[offset + 5], { isVietnameseLocale: vnLocale });
   const deliveryAddress = cols[offset + 6]?.trim() || '';
 
   // Province (auto-extract from deliveryAddress if blank or if cols[offset + 7] is a numeric column like hidden Giá cước)
@@ -1644,7 +1639,7 @@ function VolumeCell({ getValue, row, column, table }: CellContext<WarehouseRowIt
     const text = e.clipboardData.getData('text');
     if (!text || text.includes('\t') || text.includes('\n')) return;
     e.preventDefault();
-    const parsed = parseLocalizedNumber(text);
+    const parsed = parseLocalizedVolume(text);
     setValue(parsed);
     table.options.meta?.updateData(row.index, column.id, parsed);
   };

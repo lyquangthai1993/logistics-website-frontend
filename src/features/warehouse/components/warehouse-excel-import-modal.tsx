@@ -25,6 +25,7 @@ import {
   parseDispatchSheet,
   detectVietnameseNumberLocale,
   parseLocalizedNumber,
+  parseLocalizedVolume,
   parseLocalizedQuantity
 } from '../lib/dispatch-excel-converter';
 import { extractVietnamProvince } from '../lib/vietnam-provinces';
@@ -292,10 +293,7 @@ export function WarehouseExcelImportModal({
           isVietnameseLocale,
           isWeightKg: true
         });
-        const totalVolume = parseLocalizedNumber(totalVolumeRaw, {
-          isVietnameseLocale: isVietnameseLocale ?? false,
-          isWeightKg: false
-        });
+        const totalVolume = parseLocalizedVolume(totalVolumeRaw, { isVietnameseLocale });
 
         // Default deliveryMode is always DIRECT_CUSTOMER. Operator selects/adjusts on UI grid as needed.
         const deliveryMode: 'DIRECT_CUSTOMER' | 'HUB_L1' | 'XE_BO' = 'DIRECT_CUSTOMER';
